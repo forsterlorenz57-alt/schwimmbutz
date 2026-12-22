@@ -136,3 +136,9 @@ a.hbtn{display:flex!important;align-items:center;justify-content:center;text-ali
 .naechster{display:flex;gap:12px;width:100%;min-height:44px;align-items:center;text-align:left;border:0;border-top:1px solid rgba(63,215,255,.12);background:none;color:var(--text);font-size:15px;cursor:pointer;padding:6px 0}
 .naechster b{flex:none;width:118px;font-weight:500;color:var(--cyan)}.naechster span{min-width:0;overflow-wrap:anywhere}
 #kalhinweis{margin-top:12px!important}
+.kalgitter .ferien{box-shadow:inset 0 0 0 100px rgba(61,255,168,.09)}
+.kalgitter .ferien.wahl{box-shadow:none}
+.kalgitter .feiertag{color:#ff8f9b;font-weight:600}
+.kalfrei{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:8px;font-size:13px;line-height:1.5}
+.kalfrei span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:6px;background:currentColor}
+.kalfrei .f{color:#ff8f9b}.kalfrei .s{color:#7fdcb4}

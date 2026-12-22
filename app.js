@@ -460,6 +460,25 @@ function auffrischen(){
 /* ---------- Kalender (gemeinsam wie die Listen, Einträge zusätzlich mit datum und evtl. uhr) ---------- */
 const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const vonIso = t => new Date(t + "T12:00");
+// Schulferien NRW, erster und letzter Ferientag (Quelle: Ferienordnung des Schulministeriums NRW bis 2029/30)
+const FERIEN = [
+  ["Weihnachtsferien","2025-12-22","2026-01-06"],["Osterferien","2026-03-30","2026-04-11"],["Pfingstferien","2026-05-26","2026-05-26"],
+  ["Sommerferien","2026-07-20","2026-09-01"],["Herbstferien","2026-10-17","2026-10-31"],["Weihnachtsferien","2026-12-23","2027-01-06"],["Osterferien","2027-03-22","2027-04-03"],["Pfingstferien","2027-05-18","2027-05-18"],
+  ["Sommerferien","2027-07-19","2027-08-31"],["Herbstferien","2027-10-23","2027-11-06"],["Weihnachtsferien","2027-12-24","2028-01-08"],["Osterferien","2028-04-10","2028-04-22"],
+  ["Sommerferien","2028-07-10","2028-08-22"],["Herbstferien","2028-10-23","2028-11-04"],["Weihnachtsferien","2028-12-21","2029-01-05"],["Osterferien","2029-03-26","2029-04-07"],["Pfingstferien","2029-05-22","2029-05-22"],
+  ["Sommerferien","2029-07-02","2029-08-14"],["Herbstferien","2029-10-15","2029-10-27"],["Weihnachtsferien","2029-12-20","2030-01-04"],["Osterferien","2030-04-15","2030-04-27"],["Sommerferien","2030-06-24","2030-08-06"]
+];
+const ferienAm = t => FERIEN.find(f => t >= f[1] && t <= f[2])?.[0];
+const feiertageCache = {};
+function feiertage(jahr){                      // gesetzliche Feiertage in NRW, Ostern wird berechnet
+  if (feiertageCache[jahr]) return feiertageCache[jahr];
+  const a = jahr % 19, b = Math.floor(jahr/100), c = jahr % 100, h = (19*a + b - Math.floor(b/4) - Math.floor((b - Math.floor((b+8)/25) + 1)/3) + 15) % 30,
+    l = (32 + 2*(b%4) + 2*Math.floor(c/4) - h - c%4) % 7, m = Math.floor((a + 11*h + 22*l)/451), x = h + l - 7*m + 114;
+  const o = n => iso(new Date(jahr, Math.floor(x/31) - 1, x%31 + 1 + n, 12));
+  return feiertageCache[jahr] = {[jahr+"-01-01"]:"Neujahr", [o(-2)]:"Karfreitag", [o(1)]:"Ostermontag", [jahr+"-05-01"]:"Tag der Arbeit", [o(39)]:"Christi Himmelfahrt",
+    [o(50)]:"Pfingstmontag", [o(60)]:"Fronleichnam", [jahr+"-10-03"]:"Tag der Deutschen Einheit", [jahr+"-11-01"]:"Allerheiligen", [jahr+"-12-25"]:"1. Weihnachtstag", [jahr+"-12-26"]:"2. Weihnachtstag"};
+}
+const feiertagAm = t => feiertage(+t.slice(0, 4))[t];
 let kalTag = iso(new Date()), kalMonat = kalTag.slice(0, 7);
 const termine = () => alleEintraege().filter(e => e.liste === "kalender" && /^\d{4}-\d\d-\d\d$/.test(e.datum))
   .sort((a, b) => (a.datum + (a.uhr || "")).localeCompare(b.datum + (b.uhr || "")));
@@ -473,11 +492,11 @@ function zeigeKalender(){
   const f = fenster("kalender", "KALENDER"), kopf = el("div", "kalkopf"), mon = el("b"), zur = knopf("‹", () => kalBlaettern(-1)), vor = knopf("›", () => kalBlaettern(1));
   zur.setAttribute("aria-label", "Voriger Monat"); vor.setAttribute("aria-label", "Nächster Monat");
   mon.id = "kalmonat"; mon.setAttribute("aria-live", "polite"); kopf.append(zur, mon, vor);
-  const g = el("div", "kalgitter"), tag = el("h3"), box = el("div"), bald = el("div"), hinweis = el("p", "leise");
-  g.id = "kaltage"; tag.id = "kaltag"; box.id = "kaltermine"; bald.id = "kalbald"; hinweis.id = "kalhinweis";
+  const g = el("div", "kalgitter"), frei = el("div", "kalfrei"), tag = el("h3"), box = el("div"), bald = el("div"), hinweis = el("p", "leise");
+  g.id = "kaltage"; frei.id = "kalfrei"; tag.id = "kaltag"; box.id = "kaltermine"; bald.id = "kalbald"; hinweis.id = "kalhinweis";
   const z = el("form", "neu kalneu"), i = el("input"), l = el("label", "leise", "Uhrzeit (freiwillig)"), u = el("input"), b = el("button", "hbtn", "Eintragen");
   i.id = "neuertermin"; i.placeholder = "Neuer Termin"; i.maxLength = TEXTLAENGE; i.setAttribute("aria-label", "Neuer Termin"); u.type = "time"; u.id = "terminuhr"; l.htmlFor = u.id;
-  z.append(i, l, u, b); f.append(kopf, g, tag, box, z, bald, hinweis);
+  z.append(i, l, u, b); f.append(kopf, g, frei, tag, box, z, bald, hinweis);
   z.onsubmit = e => {
     e.preventDefault(); const t = i.value.trim(); if (!t){ i.focus(); return; }
     const neu = {liste: "kalender", text: t.slice(0, TEXTLAENGE), ok: false, zeit: Date.now(), datum: kalTag};
@@ -495,12 +514,15 @@ function kalenderZeichnen(){
   ["Mo","Di","Mi","Do","Fr","Sa","So"].forEach(t => g.append(el("span", "leise", t)));
   const tage = new Date(erster.getFullYear(), erster.getMonth() + 1, 0).getDate();
   for (let n = 1; n <= tage; n++){
-    const t = `${kalMonat}-${String(n).padStart(2,"0")}`, b = el("button", (t === heute ? "heute " : "") + (t === kalTag ? "wahl " : "") + (belegt[t] ? "belegt" : ""), n);
+    const t = `${kalMonat}-${String(n).padStart(2,"0")}`, b = el("button", (t === heute ? "heute " : "") + (t === kalTag ? "wahl " : "") + (belegt[t] ? "belegt " : "") + (feiertagAm(t) ? "feiertag " : "") + (ferienAm(t) ? "ferien" : ""), n);
     b.type = "button"; b.onclick = () => kalWaehlen(t); b.setAttribute("aria-pressed", t === kalTag);
-    b.setAttribute("aria-label", vonIso(t).toLocaleDateString("de-DE", {day:"numeric", month:"long"}) + (belegt[t] ? `, ${belegt[t]} Termin${belegt[t] > 1 ? "e" : ""}` : ""));
+    b.setAttribute("aria-label", vonIso(t).toLocaleDateString("de-DE", {day:"numeric", month:"long"}) + (belegt[t] ? `, ${belegt[t]} Termin${belegt[t] > 1 ? "e" : ""}` : "") + [feiertagAm(t), ferienAm(t)].filter(Boolean).map(x => ", " + x).join(""));
     if (n === 1) b.style.gridColumnStart = (erster.getDay() + 6) % 7 + 1;
     g.append(b);
   }
+  const kurz = t => `${+t.slice(8)}.${+t.slice(5, 7)}.`, frei = $("kalfrei"); frei.textContent = "";
+  Object.entries(feiertage(+kalMonat.slice(0, 4))).filter(([t]) => t.startsWith(kalMonat)).sort().forEach(([t, name]) => frei.append(el("span", "f", `${kurz(t)} ${name}`)));
+  FERIEN.filter(f => f[1].slice(0, 7) <= kalMonat && f[2].slice(0, 7) >= kalMonat).forEach(f => frei.append(el("span", "s", `${kurz(f[1])}${f[1] === f[2] ? "" : "–" + kurz(f[2])} ${f[0]}`)));
   $("kaltag").textContent = (kalTag === heute ? "Heute, " : "") + vonIso(kalTag).toLocaleDateString("de-DE", {weekday:"long", day:"numeric", month:"long"});
   const box = $("kaltermine"), meine = alle.filter(e => e.datum === kalTag); box.textContent = "";
   if (!meine.length) box.append(el("p", "leise", "Keine Termine."));
@@ -607,7 +629,8 @@ function terminAntwort(frage, b){
   else if (b.abfrage){
     const alle = termine(), heute = iso(new Date()), l = b.datum ? alle.filter(e => e.datum === b.datum) : alle.filter(e => e.datum >= heute).slice(0, 5);
     const was = e => (e.uhr ? e.uhr + " Uhr " : "") + e.text, gross = x => x[0].toUpperCase() + x.slice(1);
-    a = b.datum ? gross(tagname(b.datum)) + ": " + (l.length ? l.map(was).join(", ") : "keine Termine") + "."
+    const extra = b.datum ? [feiertagAm(b.datum), ferienAm(b.datum)].filter(Boolean) : [];
+    a = b.datum ? gross(tagname(b.datum)) + (extra.length ? ` (${extra.join(", ")})` : "") + ": " + (l.length ? l.map(was).join(", ") : "keine Termine") + "."
       : l.length ? "Die nächsten Termine:\n" + l.map(e => `${gross(tagname(e.datum))}: ${was(e)}.`).join("\n") : "Im Kalender stehen keine kommenden Termine.";
   } else {
     aendern(neueId(), {liste: "kalender", text: b.text, ok: false, zeit: Date.now(), datum: b.datum, ...(b.uhr && {uhr: b.uhr})});
