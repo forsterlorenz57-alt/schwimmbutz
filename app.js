@@ -515,7 +515,7 @@ function kalenderZeichnen(){
     const b = el("button", "naechster"); b.type = "button"; b.onclick = () => { kalWaehlen(e.datum); $("inhalt").scrollTop = 0; };
     b.append(el("b", "", vonIso(e.datum).toLocaleDateString("de-DE", {weekday:"short", day:"2-digit", month:"2-digit"}) + (e.uhr ? " " + e.uhr : "")), el("span", "", e.text)); bald.append(b);
   });
-  $("kalhinweis").textContent = verbunden ? "Gemeinsamer Kalender: Jeder mit dem Link kann ihn lesen und ändern." : "Gerade keine Verbindung. Neue Termine werden später übertragen.";
+  $("kalhinweis").textContent = verbunden ? "Gemeinsamer Kalender: Jeder mit dem Link kann ihn lesen und ändern. Geht auch per Sprache: „Termin morgen 15 Uhr Zahnarzt“." : "Gerade keine Verbindung. Neue Termine werden später übertragen.";
 }
 addEventListener("online", verbinden);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) verbinden(); });
@@ -527,6 +527,96 @@ function listenbefehl(t){
   m = t.match(/^(?:notiere|notiz)\s*[:,]?\s+(.+)$/i); if (m) return ["notizen", m[1]];
   m = t.match(/^(?:neue\s+)?aufgabe\s*[:,]\s*(.+)$/i); if (m) return ["aufgaben", m[1]];
 }
+
+/* ---------- Termine aus gesprochenen oder getippten Sätzen ---------- */
+// "Termin morgen 15 Uhr Zahnarzt", "Trag am 24.12. um 18:30 Uhr Essen in den Kalender ein", "Was steht morgen im Kalender?"
+const MONATE = ["januar","februar","märz","april","mai","juni","juli","august","september","oktober","november","dezember"];
+const WTAGE = ["sonntag","montag","dienstag","mittwoch","donnerstag","freitag","samstag"];
+const ZAHL = {ein:1,eins:1,einem:1,einer:1,zwei:2,drei:3,vier:4,fünf:5,sechs:6,sieben:7,acht:8,neun:9,zehn:10,elf:11,zwölf:12};
+function terminbefehl(text, jetzt = new Date()){
+  let t = " " + text.trim().replace(/[.!?]+$/, m => /\d\.$/.test(text.trim()) ? m : "").replace(/\s+/g, " ") + " ";
+  const abfrage = /^ (?:was|welche[nrs]?|wann|habe? ich|zeige?|nächste[rn]? termine?|meine termine)(?= )/i.test(t) && /termin|kalender/i.test(t);
+  const neu = /^ (?:bitte )?(?:neue[rn]? |einen (?:neuen )?)?termin(?=[ :,])/i.test(t)
+    || /^ (?:bitte |kannst du |du )*(?:trage?|schreibe?|setze?|packe?|mache?|erstelle?|lege?|notiere?|speichere?|füge?)(?= )/i.test(t) && /[ ](?:termin|(?:in den|im|in meinen|zum) kalender)(?=[ :,])/i.test(t)
+    || / (?:in den|in meinen|im) kalender (?:ein|eintragen|hinzufügen|setzen|schreiben|packen) $/i.test(t);
+  if (!abfrage && !neu) return;
+  const nimm = re => { const m = t.match(re); if (m) t = t.replace(m[0], " "); return m; };
+  const z = "(?=[ ,:!?]|$)", vor = "(?: (?:am|für|an|den|der|ab|vom))*", zahl = Object.keys(ZAHL).join("|"), num = x => ZAHL[x.toLowerCase()] || +x;
+  // --- Tag ---
+  const d = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate(), 12); let tag = null, m, falsch = false;
+  const plus = n => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const fest = (T, M, J) => {
+    let j = J ? (+J < 100 ? 2000 + +J : +J) : d.getFullYear(), x = new Date(j, M, T, 12);
+    if (!J && x < d) x = new Date(++j, M, T, 12);
+    if (x.getMonth() !== M || x.getDate() !== T) falsch = true; else tag = x;
+  };
+  if (m = nimm(new RegExp(`${vor} (\\d{1,2})\\. ?(${MONATE.join("|")})(?: (\\d{4}))?${z}`, "i"))) fest(+m[1], MONATE.indexOf(m[2].toLowerCase()), m[3]);
+  else if (m = nimm(new RegExp(`${vor} (\\d{1,2})\\. ?(\\d{1,2})(?:\\. ?(\\d{4}|\\d\\d(?!\\d|:| ?uhr)))?\\.?(?! ?uhr)${z}`, "i"))) fest(+m[1], m[2] - 1, m[3]);
+  else if (m = nimm(new RegExp(`${vor} übermorgen${z}`, "i"))) tag = plus(2);
+  else if (m = nimm(new RegExp(`${vor} heute${z}`, "i"))) tag = plus(0);
+  else if (m = nimm(new RegExp(`(?: für| ab)? morgen${z}`, "i"))) tag = plus(1);
+  else if (m = nimm(new RegExp(` in (\\d+|${zahl}) (tag|woche)(?:en|n)?${z}`, "i"))) tag = plus(num(m[1]) * (/w/i.test(m[2]) ? 7 : 1));
+  else if (m = nimm(new RegExp(`${vor}( nächste woche)?${vor}(?: (?:nächste[rnm]?|kommende[rnm]?|diese[rnm]?))? (${WTAGE.join("|")}|sonnabend)(abend|nachmittag|vormittag|morgen|mittag)?${z}( nächste woche)?`, "i"))){
+    const w = Math.max(0, WTAGE.indexOf(m[2].toLowerCase().replace("sonnabend", "samstag")));
+    tag = m[1] || m[4] ? plus(7 - (d.getDay() + 6) % 7 + (w + 6) % 7) : plus((w - d.getDay() + 7) % 7 || 7);
+    if (m[3]) t += m[3] + " ";
+  } else if (m = nimm(/ am (\d{1,2})\.(?= )/i)){
+    let x = new Date(d.getFullYear(), d.getMonth(), +m[1], 12); if (x < d) x = new Date(d.getFullYear(), d.getMonth() + 1, +m[1], 12);
+    if (x.getDate() === +m[1]) tag = x; else falsch = true;
+  }
+  if (abfrage) return {abfrage: true, datum: tag && iso(tag)};
+  // --- Uhrzeit ---
+  const teil = nimm(/(?: am)? (früh|morgens?|vormittags?|mittags?|nachmittags?|abends?|nachts?)(?=[ ,]|$)/i)?.[1].toLowerCase() || "";
+  let uhr = null, bis = "";
+  const alsUhr = (h, min) => {
+    const s = String(h); h = num(s); min = +min || 0;
+    if (h < 12 && (/^(nachm|abend)/.test(teil) || !teil && h >= 1 && h <= 6 && s[0] !== "0")) h += 12;   // "3 Uhr" meint fast immer 15 Uhr
+    if (h === 24) h = 0;
+    if (h > 23 || min > 59){ falsch = true; return null; }
+    return String(h).padStart(2,"0") + ":" + String(min).padStart(2,"0");
+  };
+  const std = `(\\d{1,2}|${zahl})`;
+  if (m = nimm(new RegExp(` von ${std}(?:[:.](\\d\\d))?(?: uhr)? bis ${std}(?:[:.](\\d\\d))?(?: uhr)?${z}`, "i"))){ uhr = alsUhr(m[1], m[2]); bis = alsUhr(m[3], m[4]); }
+  else if (m = nimm(new RegExp(`(?: (?:um|ab|gegen))? (halb|viertel nach|viertel vor|dreiviertel) ${std}(?: uhr)?${z}`, "i"))){
+    const a = m[1].toLowerCase(), h = num(m[2]) - (a === "viertel nach" ? 0 : 1);
+    uhr = alsUhr(h || 12, a === "halb" ? 30 : a === "viertel nach" ? 15 : 45);
+  }
+  else if (m = nimm(new RegExp(`(?: (?:um|ab|gegen))? ${std}(?:[:.](\\d\\d))? ?uhr(?: (\\d{1,2})(?=[ ,]|$))?${z}`, "i"))) uhr = alsUhr(m[1], m[2] || m[3]);
+  else if (m = nimm(new RegExp(`(?: (?:um|ab|gegen))? (\\d{1,2}):(\\d\\d)${z}`, "i"))) uhr = alsUhr(m[1], m[2]);
+  else if (m = nimm(new RegExp(` um ${std}${z}`, "i"))) uhr = alsUhr(m[1]);
+  // --- Rest = Name des Termins ---
+  let n = t.replace(/ (?:in den|im|in meinen|zum) kalender(?: (?:eintragen|ein|hinzufügen|hinzu|setzen|schreiben|packen))?(?=[ :,])/i, " ")
+    .replace(/^ (?:bitte |kannst du |du )+/i, " ").replace(/^ (?:trage?|schreibe?|setze?|packe?|mache?|erstelle?|lege?|notiere?|speichere?|füge?) (?:bitte )?(?:mir )?(?:mal )?/i, " ")
+    .replace(/^ ?(?:bitte )?(?:neue[rn]? |einen (?:neuen )?|den )?termin(?=[ :,])/i, " ").replace(/ (?:ein|an|hinzu|eintragen)[ ,]*$/i, " ")
+    .replace(/^[ ,:–-]+|[ ,:–-]+$/g, "").replace(/\s+/g, " ").replace(/ ,/g, ",");
+  if (/^(mit|bei|beim|zum|zur|für|im|in|auf)(?= )/i.test(n)) n = "Termin " + n;
+  if (n) n = n[0].toUpperCase() + n.slice(1);
+  if (falsch) return {fehler: "Dieses Datum oder diese Uhrzeit gibt es nicht. Sag es bitte noch einmal."};
+  if (!tag && uhr) tag = plus(0);
+  if (!tag) return {fehler: "An welchem Tag? Sag zum Beispiel: Termin morgen 15 Uhr Zahnarzt."};
+  if (!n) return {fehler: "Wie heißt der Termin? Sag zum Beispiel: Termin morgen 15 Uhr Zahnarzt."};
+  return {datum: iso(tag), uhr, text: (n + (bis ? ` (bis ${bis} Uhr)` : "")).slice(0, TEXTLAENGE)};
+}
+function tagname(t){
+  const h = new Date(), m = new Date(); m.setDate(m.getDate() + 1);
+  return (t === iso(h) ? "heute, " : t === iso(m) ? "morgen, " : "") + vonIso(t).toLocaleDateString("de-DE", {weekday:"long", day:"numeric", month:"long", ...(t.slice(0,4) !== iso(h).slice(0,4) && {year:"numeric"})});
+}
+function terminAntwort(frage, b){
+  let a;
+  if (b.fehler) a = b.fehler;
+  else if (b.abfrage){
+    const alle = termine(), heute = iso(new Date()), l = b.datum ? alle.filter(e => e.datum === b.datum) : alle.filter(e => e.datum >= heute).slice(0, 5);
+    const was = e => (e.uhr ? e.uhr + " Uhr " : "") + e.text, gross = x => x[0].toUpperCase() + x.slice(1);
+    a = b.datum ? gross(tagname(b.datum)) + ": " + (l.length ? l.map(was).join(", ") : "keine Termine") + "."
+      : l.length ? "Die nächsten Termine:\n" + l.map(e => `${gross(tagname(e.datum))}: ${was(e)}.`).join("\n") : "Im Kalender stehen keine kommenden Termine.";
+  } else {
+    aendern(neueId(), {liste: "kalender", text: b.text, ok: false, zeit: Date.now(), datum: b.datum, ...(b.uhr && {uhr: b.uhr})});
+    a = `Eingetragen: ${b.text}, ${tagname(b.datum)}${b.uhr ? ` um ${b.uhr} Uhr` : ""}.`;
+  }
+  antworte(frage, a);
+  $("inhalt").append(knopf("Kalender öffnen", () => { zeigeKalender(); if (b.datum) kalWaehlen(b.datum); }));
+}
+/* ---------- Ende Termine ---------- */
 
 /* ---------- Stimme (Vorlesen mit der Stimme des Handys) ---------- */
 const kannSprechen = "speechSynthesis" in window;
@@ -606,6 +696,7 @@ async function fragen(text){
   text = text.trim(); if (!text) return;
   const liste = listenbefehl(text);
   if (liste){ eintragen(...liste); return antworte(text, `„${liste[1]}“ steht jetzt unter ${({einkauf:"Einkauf",aufgaben:"Aufgaben",notizen:"Notizen"})[liste[0]]}.`); }
+  const termin = terminbefehl(text); if (termin) return terminAntwort(text, termin);
   if (/^(wie\s?viel uhr|wie spät)/i.test(text)) return antworte(text, `Es ist ${new Date().toLocaleTimeString("de-DE", {hour:"2-digit",minute:"2-digit"})} Uhr.`);
   if (/^(welcher tag|welches datum|der wievielte)/i.test(text)) return antworte(text, `Heute ist ${new Date().toLocaleDateString("de-DE", {weekday:"long",day:"numeric",month:"long",year:"numeric"})}.`);
   const w = wetterbefehl(text);
