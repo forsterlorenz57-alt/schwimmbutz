@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Schwimmbutz</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#04070d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Schwimmbutz">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="bg"></canvas><div class="vignette"></div>
+<header id="kopf"><b>SCHWIMMBUTZ</b><div>
+  <button class="hbtn" id="stimme" aria-pressed="false">Stimme aus</button>
+  <button class="hbtn" id="neu">Neu</button></div></header>
+<section id="buehne"><div id="orbit"></div><canvas id="linien"></canvas><button id="kern" aria-label="Sprechen"></button></section>
+<div id="statuszeile" aria-live="polite"><span id="statustext"></span></div>
+<aside id="fenster" aria-label="Fenster"><header><h2 id="titel"></h2><button id="zu" aria-label="Schließen">×</button></header><div id="inhalt"></div></aside>
+<div id="untermenue" hidden></div>
+<form id="eingabe" autocomplete="off"><input id="feld" placeholder="Frag mich etwas …" aria-label="Frage oder Befehl" enterkeyhint="send"><button id="senden" aria-label="Senden">➤</button></form>
+<script src="app.js"></script>
+</body>
+</html>

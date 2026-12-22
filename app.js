@@ -1,0 +1,564 @@
+"use strict";
+{
+const $ = id => document.getElementById(id);
+const MOBIL = () => innerWidth <= 1200, IOS = /iPhone|iPad|iPod/.test(navigator.userAgent),
+  ALS_APP = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const lager = {
+  lies(k, sonst){ try { return JSON.parse(localStorage.getItem("sb_" + k)) ?? sonst; } catch(e){ return sonst; } },
+  merke(k, v){ try { localStorage.setItem("sb_" + k, JSON.stringify(v)); } catch(e){} }
+};
+const el = (art, klasse, text) => { const e = document.createElement(art); if (klasse) e.className = klasse; if (text != null) e.textContent = text; return e; };
+const knopf = (text, tun) => { const b = el("button", "hbtn", text); b.type = "button"; b.onclick = tun; return b; };
+
+/* ---------- Hintergrund ---------- */
+const bg = $("bg"), bctx = bg.getContext("2d");
+let BW=0, BH=0, DPR=1;
+const sprites = {};
+function sprite(farbe){
+  if (sprites[farbe]) return sprites[farbe];
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d"), gr = g.createRadialGradient(32,32,0,32,32,32);
+  gr.addColorStop(0, farbe.replace("A","1")); gr.addColorStop(.35, farbe.replace("A",".55")); gr.addColorStop(1, farbe.replace("A","0"));
+  g.fillStyle = gr; g.fillRect(0,0,64,64);
+  return sprites[farbe] = c;
+}
+const FARBEN = ["rgba(63,215,255,A)","rgba(255,154,60,A)","rgba(255,255,255,A)","rgba(47,123,255,A)"];
+let bokeh = [], funken = [], netz = [];
+function bgAufbau(){
+  DPR = Math.min(devicePixelRatio || 1, MOBIL() ? 2 : 1.5);
+  BW = innerWidth; BH = innerHeight;
+  // iPhone als Home-Bildschirm-App: innerHeight ist um die Statusleiste zu klein -> unten blieb ein Streifen
+  const rest = screen.height - innerHeight;
+  if (IOS && ALS_APP && innerWidth < innerHeight && rest > 0 && rest < 80) BH = screen.height;
+  document.documentElement.style.setProperty("--hoehe", BH + "px");
+  const bd = MOBIL() ? 1 : DPR;      // weiche Lichtpunkte brauchen am Handy keine volle Auflösung
+  bg.width = BW*bd; bg.height = BH*bd; bctx.setTransform(bd,0,0,bd,0,0);
+  const f = MOBIL() ? .45 : 1;
+  bokeh = Array.from({length: Math.round(34*f)}, () => ({
+    x: Math.random()*BW, y: Math.random()*BH, r: 8 + Math.random()*34,
+    vx: (Math.random()-.5)*.08, vy: -.03 - Math.random()*.08,
+    a: .05 + Math.random()*.22, f: FARBEN[Math.random() < .55 ? 0 : Math.random() < .6 ? 1 : (Math.random()<.5?2:3)],
+    p: Math.random()*6.28
+  }));
+  funken = Array.from({length: Math.round(60*f)}, () => ({
+    x: Math.random()*BW, y: Math.random()*BH, r: .6 + Math.random()*1.4,
+    vy: -.1 - Math.random()*.35, a: .3 + Math.random()*.7, f: Math.random() < .75 ? "#7fe6ff" : "#ffb070"
+  }));
+  netz = Array.from({length: Math.round(26*f)}, () => ({
+    x: Math.random()*BW, y: Math.random()*BH, vx: (Math.random()-.5)*.18, vy: (Math.random()-.5)*.18
+  }));
+}
+function bgZeichnen(t, f60){         // f60 = vergangene Zeit in 1/60-Sekunden
+  bctx.clearRect(0,0,BW,BH);
+  bctx.globalCompositeOperation = "lighter";
+  for (const b of bokeh){
+    b.x += b.vx*f60; b.y += b.vy*f60;
+    if (b.y < -60) { b.y = BH + 60; b.x = Math.random()*BW; }
+    if (b.x < -60) b.x = BW + 60; if (b.x > BW + 60) b.x = -60;
+    bctx.globalAlpha = b.a * (.75 + .25*Math.sin(t/1400 + b.p));
+    bctx.drawImage(sprite(b.f), b.x - b.r, b.y - b.r, b.r*2, b.r*2);
+  }
+  // Netzwerk
+  bctx.globalAlpha = 1; bctx.lineWidth = .7;
+  for (const n of netz){
+    n.x += n.vx*f60; n.y += n.vy*f60;
+    if (n.x < 0) n.vx = Math.abs(n.vx); else if (n.x > BW) n.vx = -Math.abs(n.vx);
+    if (n.y < 0) n.vy = Math.abs(n.vy); else if (n.y > BH) n.vy = -Math.abs(n.vy);
+  }
+  for (let i=0;i<netz.length;i++) for (let j=i+1;j<netz.length;j++){
+    const a = netz[i], b = netz[j], dx = a.x-b.x, dy = a.y-b.y, d = Math.sqrt(dx*dx+dy*dy);
+    if (d < 170){
+      bctx.strokeStyle = `rgba(63,215,255,${(1-d/170)*.22})`;
+      bctx.beginPath(); bctx.moveTo(a.x,a.y); bctx.lineTo(b.x,b.y); bctx.stroke();
+    }
+  }
+  for (const n of netz){ bctx.globalAlpha = .8; bctx.drawImage(sprite(FARBEN[0]), n.x-5, n.y-5, 10, 10); }
+  // Funken
+  for (const f of funken){
+    f.y += f.vy*f60; if (f.y < -5){ f.y = BH + 5; f.x = Math.random()*BW; }
+    bctx.globalAlpha = f.a * (.5 + .5*Math.sin(t/500 + f.x));
+    bctx.fillStyle = f.f; bctx.beginPath(); bctx.arc(f.x, f.y, f.r, 0, 6.283); bctx.fill();
+  }
+  bctx.globalAlpha = 1; bctx.globalCompositeOperation = "source-over";
+}
+
+
+/* ---------- Menü ---------- */
+const ICON = {
+  wetter:'<circle cx="8" cy="8" r="3"/><path d="M8 2v1.5M3.8 3.8l1 1M2 8h1.5M12.2 3.8l-1 1"/><path d="M7 19h10a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A3 3 0 0 0 7 19z"/>',
+  news:'<path d="M4 5h13v14H5.5A1.5 1.5 0 0 1 4 17.5zM17 9h3v8.5a1.5 1.5 0 0 1-3 0M7 9h7M7 12.5h7M7 16h4"/>',
+  claude:'<path d="M12 2.5l2.2 6.3 6.3 2.2-6.3 2.2L12 19.5l-2.2-6.3L3.5 11l6.3-2.2z"/>',
+  sprache:'<path d="M3 6h10M8 3.5V6M11 6c-1 4-4 7-7.5 8.500M5.500 9c1.500 2.500 4 4.500 6.500 5.500M12 20.500l4.500-10 4.500 10M13.500 17.500h6"/>',
+  einkauf:'<path d="M3 4h2.500l2.200 11h10l2-8H6.200"/><circle cx="9" cy="19" r="1.500"/><circle cx="16.500" cy="19" r="1.500"/>',
+  aufgaben:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.500 6l1.500 1.500L7.500 5M3.500 12l1.500 1.500L7.500 11M3.500 18l1.500 1.500L7.500 17"/>',
+  notizen:'<path d="M5 3.500h10l4 4V20.500H5zM15 3.500v4h4M8 12h8M8 16h5"/>',
+  verlauf:'<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>'
+};
+const MENUE = [
+  {id:"wetter", titel:"WETTER", icon:"wetter", orange:true},
+  {id:"einkauf", titel:"EINKAUF", icon:"einkauf"},
+  {id:"aufgaben", titel:"AUFGABEN", icon:"aufgaben"},
+  {id:"notizen", titel:"NOTIZEN", icon:"notizen"},
+  {id:"verlauf", titel:"VERLAUF", icon:"verlauf"},
+  {id:"sprache", titel:"ÜBERSETZEN", icon:"sprache"},
+  {id:"claude", titel:"FRAGEN", icon:"claude", orange:true},
+  {id:"news", titel:"NACHRICHTEN", icon:"news"}
+];
+const LISTEN = {einkauf:"EINKAUF", aufgaben:"AUFGABEN", notizen:"NOTIZEN"};
+
+function kernBauen(){
+  let ticks = "";
+  for (let i=0;i<72;i++){
+    const w = i*5*Math.PI/180, lang = i%6===0 ? 7 : 3.5;
+    const r1 = 92, r2 = r1 - lang;
+    ticks += `<line x1="${100+r1*Math.cos(w)}" y1="${100+r1*Math.sin(w)}" x2="${100+r2*Math.cos(w)}" y2="${100+r2*Math.sin(w)}"/>`;
+  }
+  let wellen = "";
+  for (let i=0;i<9;i++){
+    const h = [6,12,18,10,22,10,18,12,6][i];
+    wellen += `<rect class="welle" x="${80+i*5}" y="${128-h/2}" width="2.4" height="${h}" rx="1.2" style="transform-origin:${81+i*5}px 128px;animation-delay:${i*-.09}s"/>`;
+  }
+  // Leuchten = breiter, blasser Strich unter dem scharfen (statt Filter, der jedes Bild neu rechnet)
+  const V = 'viewBox="0 0 200 200" fill="none" stroke="var(--c)"';
+  const bogen = '<circle cx="100" cy="100" r="80" stroke-dasharray="60 25 8 25 90 40"';
+  const pfade = '<path d="M100 29 a71 71 0 0 1 61 35"/><path d="M100 171 a71 71 0 0 1 -61 -35"/>';
+  $("kern").innerHTML = `
+  <div class="schein"></div>
+  <div class="schicht dreh l"><svg ${V} stroke-width="1" opacity=".75">${ticks}</svg></div>
+  <div class="schicht dreh r"><svg ${V} stroke-linecap="round">
+    ${bogen} stroke-width="9" opacity=".18"/>${bogen} stroke-width="3" opacity=".9"/></svg></div>
+  <div class="schicht dreh s"><svg ${V} stroke-linecap="round">
+    <circle cx="100" cy="100" r="71" stroke-width="1" stroke-dasharray="2 5" stroke-linecap="butt" opacity=".7"/>
+    <g stroke-width="9" opacity=".18">${pfade}</g><g stroke-width="3">${pfade}</g></svg></div>
+  <div class="schicht pulsring" style="opacity:0"><svg ${V}><circle cx="100" cy="100" r="62" stroke-width="2"/></svg></div>
+  <svg viewBox="0 0 200 200">
+    <defs>
+      <radialGradient id="orbg" cx="50%" cy="40%" r="60%">
+        <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+        <stop offset=".25" stop-color="var(--c)" stop-opacity=".85"/>
+        <stop offset=".7" stop-color="#0a3a66" stop-opacity=".55"/>
+        <stop offset="1" stop-color="#020a14" stop-opacity=".2"/>
+      </radialGradient>
+    </defs>
+    <circle cx="100" cy="100" r="60" fill="rgba(3,14,26,.55)" stroke="var(--c)" stroke-width="1.5"/>
+    <circle class="orb" cx="100" cy="100" r="50" fill="url(#orbg)" opacity=".9"/>
+    <circle cx="100" cy="100" r="50" fill="none" stroke="#fff" stroke-opacity=".25"/>
+    <text class="klein" id="kernname" x="100" y="78" text-anchor="middle">SCHWIMMBUTZ</text>
+    <text class="label" id="kernlabel" x="100" y="106" text-anchor="middle">SPRECHEN</text>
+    <g fill="var(--c)">${wellen}</g>
+  </svg>`;
+}
+kernBauen();
+
+
+const RUHE = "TIPPE AUF DEN KERN UND SPRICH";
+function setZustand(z, text){
+  $("kern").className = z === "bereit" ? "" : z;
+  $("kernlabel").textContent = {bereit:"SPRECHEN", hoert:"ICH HÖRE", denkt:"LADE …", spricht:"STOPP"}[z];
+  $("statustext").textContent = text || (z === "bereit" ? RUHE : z === "hoert" ? "ICH HÖRE ZU" : z === "denkt" ? "EINEN MOMENT" : "TIPPEN ZUM STOPPEN");
+  zustand = z;
+}
+let zustand = "bereit";
+
+/* ---------- Ring ---------- */
+const buehne = $("buehne"), orbit = $("orbit"), linien = $("linien"), lctx = linien.getContext("2d");
+let knoten = [], winkel = 0, ziel = null, zielFertig = null, tempo = 0, pause = false, hover = false;
+let MX=0, MY=0, R=300, VERH=.38, KERN=190;
+let LX=0, LY=0, LW=0, LH=0, gezeichnet=null;
+
+function ringBauen(){
+  orbit.innerHTML = "";
+  knoten.forEach(k => k.el.remove()); vorne = null;
+  knoten = MENUE.map((m, i) => {
+    const el = document.createElement("div");
+    el.className = "knoten" + (m.orange ? " orange" : "");
+    el.innerHTML = `<div class="kreis"><svg viewBox="0 0 24 24">${ICON[m.icon]}</svg></div><div class="beschr">${m.titel}</div>`;
+    el.dataset.i = i;
+    el.tabIndex = 0; el.setAttribute("role","button"); el.setAttribute("aria-label", m.titel);
+    el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); pause = true; nachVorne(i, null); oeffneMenue(m.id); } });
+    buehne.appendChild(el);
+    return {el, m};
+  });
+  layout();
+}
+
+function layout(){
+  const w = innerWidth, h = innerHeight;
+  const mobil = MOBIL();
+  MX = w/2;
+  MY = mobil ? h*0.44 : h*0.47;
+  const quer = mobil && w > h*1.1;   // schmales, aber breites Fenster (z. B. Tablet quer)
+  R = quer ? Math.min(w*0.34, h*0.48, 320) : mobil ? Math.min(w*0.40, 175) : Math.max(220, Math.min(w*0.24, h*0.42, 380));
+  VERH = quer ? 0.42 : mobil ? 0.62 : 0.36;
+  KERN = quer ? Math.min(190, R*0.6) : mobil ? Math.min(150, w*0.36) : Math.max(150, Math.min(220, R*0.62));
+  // Linien-Leinwand nur so groß wie der Ring, nicht wie der ganze Bildschirm
+  LX = MX - R - 4; LY = MY - R*VERH - 4; LW = 2*R + 8; LH = 2*R*VERH + 8;
+  linien.style.left = LX+"px"; linien.style.top = LY+"px"; linien.style.width = LW+"px"; linien.style.height = LH+"px";
+  linien.width = LW*DPR; linien.height = LH*DPR; lctx.setTransform(DPR,0,0,DPR,-LX*DPR,-LY*DPR);
+  gezeichnet = null;
+  const k = $("kern"); k.style.left = MX+"px"; k.style.top = MY+"px"; k.style.width = KERN+"px"; k.style.height = KERN+"px";
+  const sz = $("statuszeile");
+  if (mobil){ sz.style.top = (MY + R*VERH + 70) + "px"; sz.style.bottom = "auto"; } else { sz.style.top = "auto"; sz.style.bottom = "92px"; }
+
+  // Umlaufbahn als geneigte 3D-Ebene mit leuchtenden Ringen
+  const kipp = Math.acos(VERH) * 180 / Math.PI;
+  const D = R*2 + 150, D2 = D/2;
+  orbit.style.left = MX+"px"; orbit.style.top = MY+"px";
+  orbit.innerHTML = `
+    <div class="boden" style="left:${-R*1.25}px;top:${-R*1.25*VERH}px;width:${R*2.5}px;height:${R*2.5*VERH}px"></div>
+    <div class="ebene" style="left:${-D2}px;top:${-D2}px;width:${D}px;height:${D}px;transform:rotateX(${kipp}deg)"></div>`;
+  const ebene = orbit.querySelector(".ebene");
+  // Jede Schicht wird genau einmal gemalt (samt Leuchten) und danach nur noch als Bild gedreht
+  const schicht = (klasse, malen) => {
+    const d = document.createElement("div"); d.className = "schicht " + klasse;
+    const c = document.createElement("canvas"); c.width = c.height = Math.round(D*DPR);
+    const g = c.getContext("2d"); g.setTransform(DPR,0,0,DPR,0,0); g.translate(D2,D2);
+    g.strokeStyle = g.shadowColor = "#3fd7ff"; g.shadowBlur = 8*DPR; g.lineWidth = 1;
+    malen(g); d.appendChild(c); ebene.appendChild(d);
+  };
+  const kreis = (g, r, breite, alpha, strich) => {
+    g.globalAlpha = alpha; g.lineWidth = breite; g.setLineDash(strich || []);
+    g.beginPath(); g.arc(0,0,r,0,2*Math.PI); g.stroke();
+  };
+  schicht("", g => {
+    kreis(g, R, 2, .75); kreis(g, R*.55, 1, .3);
+    g.strokeStyle = g.shadowColor = "#ff9a3c"; kreis(g, R+58, 1, .55, [1,7]);
+  });
+  schicht("dreh r", g => kreis(g, R+22, 1, .55, [4,10]));
+  schicht("dreh l", g => {
+    g.globalAlpha = .5; g.beginPath();
+    for (let i=0;i<120;i++){
+      const a = i*3*Math.PI/180, r1 = R+38, r2 = r1 + (i%10===0 ? 12 : 5);
+      g.moveTo(r1*Math.cos(a), r1*Math.sin(a)); g.lineTo(r2*Math.cos(a), r2*Math.sin(a));
+    }
+    g.stroke();
+  });
+  schicht("dreh s", g => { g.lineCap = "round"; kreis(g, R-26, 3, .65, [R*.9, R*2.2]); });
+}
+
+function wrap(a){ a = (a + Math.PI) % (2*Math.PI); if (a < 0) a += 2*Math.PI; return a - Math.PI; }
+const SCHRITT = () => 2*Math.PI / knoten.length;
+
+let vorne = null;
+function ringZeichnen(dt){
+  if (ziel !== null){
+    const diff = ziel - winkel;
+    winkel += diff * Math.min(1, dt*7);
+    if (Math.abs(diff) < .002){ winkel = ziel; ziel = null; if (zielFertig){ const f = zielFertig; zielFertig = null; f(); } }
+  } else if (!ziehen){
+    if (Math.abs(tempo) > .02){ winkel += tempo*dt; tempo *= Math.pow(.15, dt); }
+    else if (!pause && !hover) winkel += 0.16*dt;
+  }
+  if (winkel === gezeichnet) return;          // nichts bewegt -> nichts neu zeichnen
+  gezeichnet = winkel;
+  const hell = MOBIL() ? .5 : .28;            // hintere Punkte am Handy besser lesbar
+  lctx.clearRect(LX,LY,LW,LH);
+  let vorderster = null, maxT = -2;
+  knoten.forEach((k, i) => {
+    const th = winkel + i*SCHRITT();
+    const x = R*Math.sin(th), y = R*VERH*Math.cos(th), tiefe = Math.cos(th);   // tiefe 1 = vorne
+    const n = (tiefe + 1)/2;
+    const s = 0.55 + 0.5*n;
+    k.el.style.transform = `translate(${MX + x}px, ${MY + y}px) translate(-50%,-50%) scale(${s.toFixed(3)}) rotateY(${(-Math.sin(th)*28).toFixed(1)}deg)`;
+    k.el.style.opacity = (hell + (1-hell)*n).toFixed(2);
+    const z = Math.round(50 + tiefe*8)*5 - 200;   // wenige Stufen, nur bei Änderung setzen
+    if (z !== k.z) k.el.style.zIndex = k.z = z;
+    if (tiefe > maxT){ maxT = tiefe; vorderster = k; }
+    // Leuchtlinie vom Kern zum Knoten (nur vordere Hälfte)
+    if (tiefe > -0.2){
+      const gr = lctx.createLinearGradient(MX, MY, MX+x, MY+y);
+      gr.addColorStop(0, "rgba(63,215,255,0)");
+      gr.addColorStop(1, k.m.orange ? `rgba(255,154,60,${.45*n})` : `rgba(63,215,255,${.45*n})`);
+      lctx.strokeStyle = gr; lctx.lineWidth = 1;
+      lctx.beginPath(); lctx.moveTo(MX, MY); lctx.lineTo(MX+x, MY+y); lctx.stroke();
+    }
+  });
+  if (vorderster !== vorne){
+    if (vorne) vorne.el.classList.remove("vorne");
+    vorderster.el.classList.add("vorne"); vorne = vorderster;
+  }
+}
+
+function nachVorne(i, danach){
+  ziel = winkel - wrap(winkel + i*SCHRITT());
+  zielFertig = danach;
+  tempo = 0;
+}
+
+// Drehen per Maus / Finger
+let ziehen = false, startX = 0, letzteX = 0, letzteT = 0, bewegt = false, startEl = null;
+buehne.addEventListener("pointerdown", e => {
+  if (e.target.closest("#kern")) return;
+  ziehen = true; bewegt = false; startX = letzteX = e.clientX; letzteT = performance.now();
+  startEl = e.target.closest(".knoten"); if (startEl) startEl.classList.add("gedrueckt"); ziel = null; zielFertig = null; tempo = 0;
+  buehne.classList.add("zieht");
+});
+addEventListener("pointermove", e => {
+  if (!ziehen) return;
+  const dx = e.clientX - letzteX, jetzt = performance.now();
+  if (!bewegt && Math.abs(e.clientX - startX) > 6){ bewegt = true; loslassen(); }
+  const d = dx * (1.6 / R);
+  winkel += d;
+  tempo = Math.max(-7, Math.min(7, d / Math.max(.008, (jetzt - letzteT)/1000)));
+  letzteX = e.clientX; letzteT = jetzt;
+});
+function loslassen(){ if (startEl) startEl.classList.remove("gedrueckt"); }
+addEventListener("pointercancel", () => { ziehen = false; loslassen(); buehne.classList.remove("zieht"); });
+let klickSperre = 0;                          // derselbe Fingertipp soll nicht gleich im neuen Menü landen
+$("untermenue").addEventListener("click", e => {
+  if (performance.now() < klickSperre){ e.stopPropagation(); e.preventDefault(); }
+}, true);
+addEventListener("pointerup", () => {
+  if (!ziehen) return;
+  ziehen = false; loslassen();
+  if (bewegt && performance.now() - letzteT > 80) tempo = 0;   // Finger stand still -> nicht weiterschleudern buehne.classList.remove("zieht");
+  if (!bewegt){
+    tempo = 0;
+    if (startEl){
+      const i = +startEl.dataset.i;
+      pause = true;
+      if (MOBIL()){                           // Handy: Menü sofort öffnen, der Ring dreht nebenbei nach
+        nachVorne(i, null); klickSperre = performance.now() + 300; oeffneMenue(MENUE[i].id);
+      } else nachVorne(i, () => oeffneMenue(MENUE[i].id));
+    } else if (!$("untermenue").classList.contains("offen")) {
+      pause = false;
+    }
+  }
+});
+buehne.addEventListener("wheel", e => { tempo += (e.deltaY > 0 ? 1 : -1) * 1.2; }, {passive:true});
+
+
+/* ---------- Fenster ---------- */
+let offen = null;
+function fenster(id, titel){
+  offen = id; pause = true; $("titel").textContent = titel; $("inhalt").textContent = "";
+  $("fenster").classList.add("offen"); $("untermenue").classList.add("offen"); $("inhalt").scrollTop = 0;
+  return $("inhalt");
+}
+function schliessen(){ offen = null; pause = false; $("fenster").classList.remove("offen"); $("untermenue").classList.remove("offen"); }
+$("zu").onclick = schliessen;
+$("fenster").addEventListener("click", e => { if (performance.now() < klickSperre){ e.stopPropagation(); e.preventDefault(); } }, true);
+addEventListener("keydown", e => { if (e.key === "Escape") schliessen(); });
+
+function tippen(vorgabe, hinweis){ $("feld").value = vorgabe || ""; $("feld").placeholder = hinweis || "Frag mich etwas …"; $("feld").focus(); }
+
+function oeffneMenue(id){
+  if (LISTEN[id]) return zeigeListe(id);
+  if (id === "verlauf") return zeigeVerlauf();
+  const f = fenster(id, MENUE.find(m => m.id === id).titel), g = el("div", "gitter");
+  const frage = (text, was) => g.append(knopf(text, () => anClaude(was)));
+  if (id === "wetter"){
+    const z = el("form", "neu"), i = el("input"), b = el("button", "hbtn", "Zeigen"), box = el("div");
+    i.value = lager.lies("ort", "Köln"); i.id = "ort"; i.setAttribute("aria-label", "Ort"); i.enterKeyHint = "search";
+    z.append(i, b); f.append(z, box);
+    z.onsubmit = e => { e.preventDefault(); i.blur(); const o = i.value.trim(); if (o) wetterZeigen(box, o, 0, true); };
+    wetterZeigen(box, i.value, 0); return;
+  } else if (id === "news"){
+    const t = el("a", "hbtn breit", "Tagesschau öffnen"); t.href = "https://www.tagesschau.de/"; t.target = "_blank"; t.rel = "noopener"; f.append(t, el("p", "leise", "Oder von Claude zusammenfassen lassen:"));
+    frage("Deutschland", "Was sind heute die wichtigsten Nachrichten in Deutschland? Höchstens fünf, je ein bis zwei Sätze.");
+    frage("Welt", "Was sind heute die wichtigsten Nachrichten weltweit? Höchstens fünf, je ein bis zwei Sätze.");
+    frage("Köln", "Was gibt es heute Neues in Köln? Höchstens fünf Meldungen, je ein bis zwei Sätze.");
+    frage("Technik", "Was sind die wichtigsten Technik-Nachrichten der letzten Tage? Höchstens fünf, je ein bis zwei Sätze.");
+  } else if (id === "sprache"){
+    f.append(el("p", "leise", "Sprache wählen, dann den Text unten eintippen."));
+    ["Englisch","Türkisch","Spanisch","Französisch","Italienisch","Deutsch"].forEach(s => g.append(knopf(s, () => { schliessen(); tippen(`Übersetze ins ${s === "Deutsch" ? "Deutsche" : s + "e"}: `); })));
+  } else {
+    g.append(knopf("Eigene Frage", () => { schliessen(); tippen(); }));
+    frage("Witz erzählen", "Erzähl mir einen guten, kurzen Witz.");
+    frage("Etwas lernen", "Erzähl mir einen überraschenden, wahren Fakt und erkläre ihn kurz.");
+    frage("Was koche ich?", "Schlag mir ein einfaches Abendessen mit wenigen Zutaten vor, mit kurzer Anleitung.");
+  }
+  f.append(g);
+}
+
+/* ---------- Verlauf ---------- */
+let verlauf = lager.lies("verlauf", []);
+function zeigeVerlauf(){
+  const f = fenster("verlauf", "VERLAUF");
+  if (!verlauf.length){ f.append(el("p", "leise", "Noch nichts gefragt.")); return; }
+  verlauf.slice().reverse().forEach(v => f.append(el("div", "zeit", new Date(v.t).toLocaleString("de-DE", {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})), el("p", "frage", v.f), el("p", "antwort", v.a)));
+  f.append(knopf("Verlauf löschen", () => { verlauf = []; lager.merke("verlauf", verlauf); zeigeVerlauf(); }));
+}
+
+/* ---------- Listen (nur auf diesem Gerät gespeichert) ---------- */
+let eintraege = lager.lies("eintraege", []);
+function sichern(){
+  try { localStorage.setItem("sb_eintraege", JSON.stringify(eintraege)); } catch(e){ patzer(); }
+  auffrischen();
+}
+function eintragen(liste, text){
+  eintraege.push({id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), liste, text: text.slice(0, 2000), ok: false, zeit: Date.now()});
+  sichern();
+}
+const patzer = () => { $("statustext").textContent = "SPEICHERN HAT NICHT GEKLAPPT – BITTE NOCHMAL"; };
+function zeigeListe(id){
+  const f = fenster(id, LISTEN[id]), z = el("form", "neu"), i = el("input"), b = el("button", "hbtn", "Dazu");
+  i.id = "neuereintrag"; i.placeholder = "Neuer Eintrag"; i.setAttribute("aria-label", "Neuer Eintrag");
+  z.append(i, b); const box = el("div"); box.id = "punkte"; f.append(z, box);
+  z.onsubmit = e => { e.preventDefault(); const t = i.value.trim(); if (!t) return; i.value = ""; eintragen(id, t); };
+  auffrischen();
+}
+function auffrischen(){
+  if (!LISTEN[offen] || !$("punkte")) return;
+  const box = $("punkte"), meine = eintraege.filter(e => e.liste === offen); box.textContent = "";
+  if (!meine.length){ box.append(el("p", "leise", "Noch leer.")); return; }
+  meine.forEach(e => {
+    const p = el("div", "punkt" + (e.ok ? " ok" : "")), l = el("label"), c = el("input"), w = el("button", "", "×");
+    c.type = "checkbox"; c.checked = !!e.ok; w.type = "button"; w.setAttribute("aria-label", "Löschen: " + e.text);
+    c.onchange = () => { e.ok = c.checked; sichern(); };
+    w.onclick = () => { eintraege = eintraege.filter(x => x !== e); sichern(); };
+    l.append(c, el("span", "", e.text)); p.append(l, w); box.append(p);
+  });
+}
+// "Setz Milch auf die Einkaufsliste", "Notiere: ...", "Neue Aufgabe: ..." erkennt die App selbst
+function listenbefehl(t){
+  let m = t.match(/^(?:bitte\s+)?(?:setze?|schreibe?|pack|packe|tu|füge?)\s+(.+?)\s+(?:auf|in|zu|zur)\s+(?:die\s+|der\s+|meine\s+|meiner\s+)?(einkaufsliste|aufgabenliste|aufgaben|to-?do-?liste|notizen)(?:\s+hinzu)?[.!]?$/i);
+  if (m) return [/einkauf/i.test(m[2]) ? "einkauf" : /notiz/i.test(m[2]) ? "notizen" : "aufgaben", m[1]];
+  m = t.match(/^(?:notiere|notiz)\s*[:,]?\s+(.+)$/i); if (m) return ["notizen", m[1]];
+  m = t.match(/^(?:neue\s+)?aufgabe\s*[:,]\s*(.+)$/i); if (m) return ["aufgaben", m[1]];
+}
+
+/* ---------- Stimme (Vorlesen mit der Stimme des Handys) ---------- */
+const kannSprechen = "speechSynthesis" in window;
+let vorlesen = lager.lies("stimme", false);
+function stimmeZeigen(){ $("stimme").hidden = !kannSprechen; $("stimme").textContent = vorlesen ? "Stimme an" : "Stimme aus"; $("stimme").setAttribute("aria-pressed", vorlesen); $("stimme").classList.toggle("an", vorlesen); }
+stimmeZeigen();
+$("stimme").onclick = () => { vorlesen = !vorlesen; lager.merke("stimme", vorlesen); stimmeZeigen(); speechSynthesis.cancel(); if (vorlesen) sprechen("Stimme ist an."); };
+function sprechen(text){
+  if (!kannSprechen || !vorlesen) return;
+  speechSynthesis.cancel();
+  const s = new SpeechSynthesisUtterance(text); s.lang = "de-DE";
+  const d = speechSynthesis.getVoices().find(v => v.lang.startsWith("de")); if (d) s.voice = d;
+  s.onstart = () => setZustand("spricht"); s.onend = s.onerror = () => { if (zustand === "spricht") setZustand("bereit"); };
+  speechSynthesis.speak(s);
+}
+
+/* ---------- Wetter (Open-Meteo, kostenlos, ohne Anmeldung) ---------- */
+const WCODE = {0:["☀️","klar"],1:["🌤️","meist klar"],2:["⛅","teils bewölkt"],3:["☁️","bedeckt"],45:["🌫️","Nebel"],48:["🌫️","Reifnebel"],
+  51:["🌦️","leichter Niesel"],53:["🌦️","Niesel"],55:["🌧️","starker Niesel"],56:["🌧️","gefrierender Niesel"],57:["🌧️","gefrierender Niesel"],
+  61:["🌦️","leichter Regen"],63:["🌧️","Regen"],65:["🌧️","starker Regen"],66:["🌧️","gefrierender Regen"],67:["🌧️","gefrierender Regen"],
+  71:["🌨️","leichter Schneefall"],73:["🌨️","Schneefall"],75:["❄️","starker Schneefall"],77:["🌨️","Schneegriesel"],
+  80:["🌦️","leichte Schauer"],81:["🌧️","Schauer"],82:["⛈️","starke Schauer"],85:["🌨️","Schneeschauer"],86:["❄️","starke Schneeschauer"],
+  95:["⛈️","Gewitter"],96:["⛈️","Gewitter mit Hagel"],99:["⛈️","schweres Gewitter mit Hagel"]};
+const wcode = c => WCODE[c] || ["🌡️","wechselhaft"], runde = x => Math.round(x);
+async function hole(url){
+  const ab = new AbortController(), t = setTimeout(() => ab.abort(), 12000);
+  try { const r = await fetch(url, {signal: ab.signal}); if (!r.ok) throw new Error("HTTP " + r.status); return await r.json(); } finally { clearTimeout(t); }
+}
+async function wetterHolen(ort){
+  const o = (await hole("https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&name=" + encodeURIComponent(ort))).results?.[0];
+  if (!o) throw {ort: true};
+  const w = await hole(`https://api.open-meteo.com/v1/forecast?latitude=${o.latitude}&longitude=${o.longitude}&timezone=auto&forecast_days=7&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max`);
+  return {name: o.name, ...w};
+}
+let wetterNr = 0;
+async function wetterZeigen(box, ort, tag, merken){
+  const nr = ++wetterNr; box.textContent = "";
+  const warte = el("p", "leise", "Wetter wird geladen …"); box.append(warte);
+  try {
+    const w = await wetterHolen(ort); if (nr !== wetterNr) return;
+    if (merken) lager.merke("ort", w.name);
+    const d = w.daily, c = w.current, tagname = n => n === 0 ? "Heute" : n === 1 ? "Morgen" : new Date(d.time[n] + "T12:00").toLocaleDateString("de-DE", {weekday:"long"});
+    const satz = `${tagname(tag)} in ${w.name}: ${wcode(d.weather_code[tag])[1]}, ${runde(d.temperature_2m_min[tag])} bis ${runde(d.temperature_2m_max[tag])} Grad, Regenwahrscheinlichkeit ${d.precipitation_probability_max[tag] ?? 0} Prozent, Böen bis ${runde(d.wind_gusts_10m_max[tag])} km/h.`;
+    box.textContent = "";
+    if (tag === 0){
+      const j = el("div", "jetzt"), t = el("div");
+      t.append(el("div", "", `${wcode(c.weather_code)[1]}, gefühlt ${runde(c.apparent_temperature)}°`), el("div", "leise", `Wind ${runde(c.wind_speed_10m)} km/h, Böen ${runde(c.wind_gusts_10m)} km/h`));
+      j.append(el("i", "", wcode(c.weather_code)[0]), el("b", "", runde(c.temperature_2m) + "°"), t); box.append(j);
+    }
+    box.append(el("p", "antwort", satz));
+    const g = el("div", "tage");
+    d.time.forEach((x, n) => { const k = el("div"); k.append(el("span", "", n === 0 ? "Heute" : new Date(x + "T12:00").toLocaleDateString("de-DE", {weekday:"short"})), el("i", "", wcode(d.weather_code[n])[0]), el("b", "", `${runde(d.temperature_2m_max[n])}° / ${runde(d.temperature_2m_min[n])}°`), el("div", "leise", `${d.precipitation_probability_max[n] ?? 0} %`)); g.append(k); });
+    const q = el("a", "", "Wetterdaten: Open-Meteo.com (CC BY 4.0)"); q.href = "https://open-meteo.com/"; q.target = "_blank"; q.rel = "noopener";
+    box.append(g, el("p", "leise", "Prozent = Regenwahrscheinlichkeit"), q);
+    return satz;
+  } catch(e){
+    if (nr !== wetterNr) return;
+    box.textContent = ""; box.append(el("p", "antwort", e?.ort ? `Den Ort „${ort}“ habe ich nicht gefunden.` : "Das Wetter lässt sich gerade nicht laden. Hast du Internet?"));
+  }
+}
+
+/* ---------- Befehle und Fragen ---------- */
+const merken = (f, a) => { verlauf.push({t: Date.now(), f, a}); verlauf = verlauf.slice(-40); lager.merke("verlauf", verlauf); };
+function antworte(frage, antwort){
+  const f = fenster("antwort", "SCHWIMMBUTZ"); f.append(el("p", "frage", frage), el("p", "antwort", antwort)); merken(frage, antwort); sprechen(antwort);
+}
+function wetterbefehl(t){
+  if (!/\b(wetter|regnet es|temperatur draußen|wie warm|wie kalt)\b/i.test(t)) return;
+  const ort = t.match(/\bin\s+([A-ZÄÖÜ][\wäöüß.-]*(?:\s+(?:am|an der|im|[A-ZÄÖÜ][\wäöüß.-]*))*)/);
+  let tag = /übermorgen/i.test(t) ? 2 : /\bmorgen\b/i.test(t) ? 1 : 0;
+  const tage = ["sonntag","montag","dienstag","mittwoch","donnerstag","freitag","samstag"], n = tage.findIndex(x => t.toLowerCase().includes(x));
+  if (n >= 0) tag = (n - new Date().getDay() + 7) % 7;
+  if (/wochenende/i.test(t)) tag = (6 - new Date().getDay() + 7) % 7;
+  return {ort: ort ? ort[1].trim() : lager.lies("ort", "Köln"), tag};
+}
+async function fragen(text){
+  text = text.trim(); if (!text) return;
+  const liste = listenbefehl(text);
+  if (liste){ eintragen(...liste); return antworte(text, `„${liste[1]}“ steht jetzt unter ${({einkauf:"Einkauf",aufgaben:"Aufgaben",notizen:"Notizen"})[liste[0]]}.`); }
+  if (/^(wie\s?viel uhr|wie spät)/i.test(text)) return antworte(text, `Es ist ${new Date().toLocaleTimeString("de-DE", {hour:"2-digit",minute:"2-digit"})} Uhr.`);
+  if (/^(welcher tag|welches datum|der wievielte)/i.test(text)) return antworte(text, `Heute ist ${new Date().toLocaleDateString("de-DE", {weekday:"long",day:"numeric",month:"long",year:"numeric"})}.`);
+  const w = wetterbefehl(text);
+  if (w){
+    const f = fenster("antwort", "WETTER"), box = el("div"); f.append(el("p", "frage", text), box);
+    const satz = await wetterZeigen(box, w.ort, w.tag); if (satz){ merken(text, satz); sprechen(satz); } return;
+  }
+  anClaude(text);
+}
+// Alles andere beantwortet Claude in der Claude-App (über dein normales Abo, ohne Zusatzkosten)
+function anClaude(text){
+  const f = fenster("antwort", "CLAUDE FRAGEN"), a = el("a", "hbtn breit", "In Claude öffnen"), h = el("p", "leise", "");
+  a.href = "https://claude.ai/new?q=" + encodeURIComponent(text); a.target = "_blank"; a.rel = "noopener";
+  a.onclick = () => { merken(text, "An Claude weitergegeben."); navigator.clipboard?.writeText(text).then(() => { h.textContent = "Die Frage ist auch kopiert. Ist das Feld in Claude leer, füge sie dort einfach ein."; }, () => {}); };
+  f.append(el("p", "antwort", text), a, h);
+}
+
+/* ---------- Sprechen (wo der Browser es erlaubt, sonst über die Tastatur) ---------- */
+const Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition;
+let ohr = null, ohrGeht = !!Erkennung;
+function hoeren(){
+  const r = ohr = new Erkennung(); let text = "", fehler = "";
+  r.lang = "de-DE"; r.interimResults = true; r.maxAlternatives = 1;
+  r.onresult = e => { text = [...e.results].map(x => x[0].transcript).join(""); $("statustext").textContent = text; };
+  r.onerror = e => { fehler = e.error; };
+  r.onend = () => {
+    if (ohr !== r) return; ohr = null; setZustand("bereit");
+    if (text.trim()) return fragen(text);
+    if (["not-allowed","service-not-allowed","audio-capture","language-not-supported"].includes(fehler)) ohrGeht = false;
+    if (fehler !== "aborted") $("statustext").textContent = ohrGeht ? "NICHTS GEHÖRT – TIPPE NOCHMAL" : "NUTZE DAS MIKROFON AUF DER TASTATUR";
+  };
+  setZustand("hoert");
+  try { r.start(); } catch(e){ ohr = null; ohrGeht = false; setZustand("bereit"); tippen(); }
+}
+$("kern").onclick = () => {
+  if (zustand === "spricht"){ speechSynthesis.cancel(); return setZustand("bereit"); }
+  if (ohr) return ohr.stop();
+  schliessen(); if (ohrGeht) hoeren(); else tippen();
+};
+$("eingabe").onsubmit = e => { e.preventDefault(); const t = $("feld").value; if (!t.trim()) return; $("feld").value = ""; $("feld").placeholder = "Frag mich etwas …"; $("feld").blur(); fragen(t); };
+$("neu").onclick = () => { ohr?.abort(); if (kannSprechen) speechSynthesis.cancel(); schliessen(); $("feld").value = ""; setZustand("bereit"); };
+
+/* ---------- Start ---------- */
+let letzte = performance.now(), bgLetzte = letzte;
+function schleife(t){
+  requestAnimationFrame(schleife);
+  const dt = Math.max(0, Math.min(.05, (t - letzte)/1000)); letzte = t;
+  ringZeichnen(dt);
+  // Handy: Hintergrund mit 30 Bildern/s; beim Drehen und bei offenem Menü ruht er
+  const mobil = MOBIL();
+  if (mobil && (ziehen || ziel !== null || Math.abs(tempo) > .3 || $("untermenue").classList.contains("offen"))){ bgLetzte = t; return; }
+  if (mobil && t - bgLetzte < 30) return;
+  bgZeichnen(t, Math.max(0, Math.min(6, (t - bgLetzte)/16.67))); bgLetzte = t;
+}
+let altB = innerWidth, altH = innerHeight;
+function neuAufbauen(){
+  if (innerWidth === altB && innerHeight === altH) return;
+  altB = innerWidth; altH = innerHeight; bgAufbau(); layout();  }
+addEventListener("resize", () => { clearTimeout(neuAufbauen.t); neuAufbauen.t = setTimeout(neuAufbauen, 120); });
+
+
+bgAufbau(); ringBauen(); setZustand("bereit");
+requestAnimationFrame(schleife);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+navigator.storage?.persist?.().catch?.(() => {});
+}
