@@ -634,11 +634,12 @@ const WTAGE = ["sonntag","montag","dienstag","mittwoch","donnerstag","freitag","
 const ZAHL = {ein:1,eins:1,einem:1,einer:1,zwei:2,drei:3,vier:4,fünf:5,sechs:6,sieben:7,acht:8,neun:9,zehn:10,elf:11,zwölf:12};
 function terminbefehl(text, jetzt = new Date()){
   let t = " " + text.trim().replace(/[.!?]+$/, m => /\d\.$/.test(text.trim()) ? m : "").replace(/\s+/g, " ") + " ";
-  const abfrage = /^ (?:was|welche[nrs]?|wann|habe? ich|zeige?|nächste[rn]? termine?|meine termine)(?= )/i.test(t) && /termin|kalender/i.test(t);
+  const abfrage = /^ (?:kannst du |könntest du |bitte |mir )*(?:was|welche[nrs]?|wie viele|wann|habe? ich|haben wir|gibt es|zeige?|lies|lese|nenne?|sage?|nächste[rn]? termine?|meine termine)(?= )|(?:nennen|vorlesen|sagen|zeigen|ansagen) $/i.test(t) && /termin|kalender/i.test(t);
+  const plan = /^ was (?:steht|liegt|habe? ich|haben wir|ist)(?= ).* (?:an|vor|geplant|los) $/i.test(t);
   const neu = /^ (?:bitte )?(?:neue[rn]? |einen (?:neuen )?)?termin(?=[ :,])/i.test(t)
     || /^ (?:bitte |kannst du |du )*(?:trage?|schreibe?|setze?|packe?|mache?|erstelle?|lege?|notiere?|speichere?|füge?)(?= )/i.test(t) && /[ ](?:termin|(?:in den|im|in meinen|zum) kalender)(?=[ :,])/i.test(t)
     || / (?:in den|in meinen|im) kalender (?:ein|eintragen|hinzufügen|setzen|schreiben|packen) $/i.test(t);
-  if (!abfrage && !neu) return;
+  if (!abfrage && !neu && !plan) return;
   const nimm = re => { const m = t.match(re); if (m) t = t.replace(m[0], " "); return m; };
   const z = "(?=[ ,:!?]|$)", vor = "(?: (?:am|für|an|den|der|ab|vom))*", zahl = Object.keys(ZAHL).join("|"), num = x => ZAHL[x.toLowerCase()] || +x;
   // --- Tag ---
@@ -663,7 +664,21 @@ function terminbefehl(text, jetzt = new Date()){
     let x = new Date(d.getFullYear(), d.getMonth(), +m[1], 12); if (x < d) x = new Date(d.getFullYear(), d.getMonth() + 1, +m[1], 12);
     if (x.getDate() === +m[1]) tag = x; else falsch = true;
   }
-  if (abfrage) return {abfrage: true, datum: tag && iso(tag)};
+  if (abfrage || plan){
+    const a = {abfrage: true, datum: tag && iso(tag)}; if (plan) a.plan = true;
+    if (!tag){
+      const mo = plus(-((d.getDay() + 6) % 7)), ab = (x, n) => { const y = new Date(x); y.setDate(y.getDate() + n); return iso(y); }, nae = /(?:nächste|kommende)[rsnm]? (?:woche|wochenende|monat)/i.test(t);
+      if (/wochenende/i.test(t)) [a.von, a.bis, a.titel] = [ab(mo, nae && d.getDay() % 6 === 0 ? 12 : 5), ab(mo, nae && d.getDay() % 6 === 0 ? 13 : 6), "Am Wochenende"];
+      else if (/ woche /i.test(t)) [a.von, a.bis, a.titel] = nae ? [ab(mo, 7), ab(mo, 13), "Nächste Woche"] : [iso(d), ab(mo, 6), "Diese Woche"];
+      else if (m = t.match(new RegExp(` (?:im|für) (${MONATE.join("|")}) `, "i"))){
+        const M = MONATE.indexOf(m[1].toLowerCase()), j = d.getFullYear() + (M < d.getMonth() ? 1 : 0);
+        [a.von, a.bis, a.titel] = [iso(new Date(j, M, 1, 12)), iso(new Date(j, M + 1, 0, 12)), "Im " + m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()];
+      } else if (/ monat /i.test(t)) [a.von, a.bis, a.titel] = nae ? [iso(new Date(d.getFullYear(), d.getMonth() + 1, 1, 12)), iso(new Date(d.getFullYear(), d.getMonth() + 2, 0, 12)), "Nächsten Monat"] : [iso(d), iso(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12)), "Diesen Monat"];
+      else if (/^ wann /i.test(t)) a.suche = suchworte(t);
+      else if (plan && !/^ was (?:steht|liegt) (?:als nächstes |demnächst |so |noch )*an $/i.test(t)) return;
+    }
+    return a;
+  }
   // --- Uhrzeit ---
   const teil = nimm(/(?: am)? (früh|morgens?|vormittags?|mittags?|nachmittags?|abends?|nachts?)(?=[ ,]|$)/i)?.[1].toLowerCase() || "";
   let uhr = null, bis = "";
@@ -696,42 +711,102 @@ function terminbefehl(text, jetzt = new Date()){
   if (!n) return {fehler: "Wie heißt der Termin? Sag zum Beispiel: Termin morgen 15 Uhr Zahnarzt."};
   return {datum: iso(tag), uhr, text: (n + (bis ? ` (bis ${bis} Uhr)` : "")).slice(0, TEXTLAENGE)};
 }
+const suchworte = t => t.toLowerCase().replace(/[^\p{L}\p{N} -]/gu, " ").split(/\s+/).map(w => w.replace(/termine?$/, ""))
+  .filter(w => w.length > 2 && !/^(wann|ist|sind|hab|habe|haben|hat|ich|wir|muss|müssen|mein|meine[nrm]?|unser|unsere[nrm]?|der|die|das|den|dem|ein|eine[nrm]?|bei|beim|mit|von|vom|zum|zur|für|nächste[nrms]?|kalender|steht|stehen|noch|wieder|denn|eigentlich|das|gibt)$/.test(w));
+// "Wann habe ich Zahnarzt?", "Wann sind Osterferien?": nur antworten, wenn der Kalender etwas dazu weiß
+function wannbefehl(text){
+  if (!/^\s*wann(?=\s)/i.test(text)) return;
+  const w = suchworte(text), heute = iso(new Date()); if (!w.length) return;
+  const passt = x => w.every(y => x.toLowerCase().includes(y));
+  if (termine().some(e => e.datum >= heute && passt(e.text))) return {abfrage: true, suche: w};
+  const f = FERIEN.find(f => f[2] >= heute && w.length === 1 && (w[0] === "ferien" || w[0] === "schulferien" || f[0].toLowerCase() === w[0]));
+  if (f) return {satz: f[1] === f[2] ? `${f[0]} in NRW: ${tagname(f[1])}.` : `${f[0]} in NRW: von ${tagname(f[1])} bis ${tagname(f[2])}.`, datum: f[1] < heute ? heute : f[1]};
+  const j = new Date().getFullYear(), h = [...Object.entries(feiertage(j)), ...Object.entries(feiertage(j + 1))].sort().find(([t, n]) => t >= heute && w.length === 1 && (w[0] === "feiertag" || n.toLowerCase() === w[0]));
+  if (h) return {satz: `${h[1]}: ${tagname(h[0])}.`, datum: h[0]};
+}
 function tagname(t){
   const h = new Date(), m = new Date(); m.setDate(m.getDate() + 1);
   return (t === iso(h) ? "heute, " : t === iso(m) ? "morgen, " : "") + vonIso(t).toLocaleDateString("de-DE", {weekday:"long", day:"numeric", month:"long", ...(t.slice(0,4) !== iso(h).slice(0,4) && {year:"numeric"})});
 }
-function terminAntwort(frage, b){
+const gross = x => x[0].toUpperCase() + x.slice(1);
+const aktuell = async () => { for (let i = 0; i < 25 && !verbunden && navigator.onLine !== false; i++) await new Promise(f => setTimeout(f, 100)); return verbunden ? "" : "\nGerade keine Verbindung, das ist der letzte bekannte Stand."; };
+async function terminAntwort(frage, b){
   let a;
   if (b.fehler) a = b.fehler;
+  else if (b.satz) a = b.satz;
   else if (b.abfrage){
-    const alle = termine(), heute = iso(new Date()), l = b.datum ? alle.filter(e => e.datum === b.datum) : alle.filter(e => e.datum >= heute).slice(0, 5);
-    const was = e => (e.uhr ? e.uhr + " Uhr " : "") + e.text, gross = x => x[0].toUpperCase() + x.slice(1);
-    const extra = b.datum ? [feiertagAm(b.datum), ferienAm(b.datum)].filter(Boolean) : [];
-    a = b.datum ? gross(tagname(b.datum)) + (extra.length ? ` (${extra.join(", ")})` : "") + ": " + (l.length ? l.map(was).join(", ") : "keine Termine") + "."
-      : l.length ? "Die nächsten Termine:\n" + l.map(e => `${gross(tagname(e.datum))}: ${was(e)}.`).join("\n") : "Im Kalender stehen keine kommenden Termine.";
+    const alt = await aktuell(), alle = termine(), heute = iso(new Date()), was = e => (e.uhr ? e.uhr + " Uhr " : "") + e.text;
+    const zeilen = l => l.map(e => `${gross(tagname(e.datum))}: ${was(e)}.`).join("\n");
+    if (b.datum){
+      const l = alle.filter(e => e.datum === b.datum), extra = [feiertagAm(b.datum), ferienAm(b.datum)].filter(Boolean);
+      a = gross(tagname(b.datum)) + (extra.length ? ` (${extra.join(", ")})` : "") + ": " + (l.length ? l.map(was).join(", ") : "keine Termine") + ".";
+    } else if (b.von){
+      const l = alle.filter(e => e.datum >= b.von && e.datum <= b.bis); a = l.length ? `${b.titel}:\n${zeilen(l)}` : `${b.titel} stehen keine Termine im Kalender.`;
+    } else if (b.suche?.length){
+      const l = alle.filter(e => e.datum >= heute && b.suche.every(w => e.text.toLowerCase().includes(w))).slice(0, 5); a = l.length ? zeilen(l) : "Dazu finde ich keinen kommenden Termin.";
+    } else {
+      const l = alle.filter(e => e.datum >= heute).slice(0, 5); a = l.length ? "Die nächsten Termine:\n" + zeilen(l) : "Im Kalender stehen keine kommenden Termine.";
+    }
+    if (b.plan && (!b.datum || b.datum === heute)){
+      const o = alleEintraege().filter(e => e.liste === "aufgaben" && !e.ok); if (o.length) a += `\nOffene Aufgaben: ${o.map(e => e.text).join(", ")}.`;
+    }
+    a += alt;
   } else {
     aendern(neueId(), {liste: "kalender", text: b.text, ok: false, zeit: Date.now(), datum: b.datum, ...(b.uhr && {uhr: b.uhr})});
     a = `Eingetragen: ${b.text}, ${tagname(b.datum)}${b.uhr ? ` um ${b.uhr} Uhr` : ""}.`;
   }
-  antworte(frage, a);
-  $("inhalt").append(knopf("Kalender öffnen", () => { zeigeKalender(); if (b.datum) kalWaehlen(b.datum); }));
+  antworte(frage, a, knopf("Kalender öffnen", () => { zeigeKalender(); if (b.datum || b.von) kalWaehlen(b.datum || b.von); }));
+}
+
+/* ---------- Listen vorlesen: "Was steht auf der Einkaufsliste?", "Welche Aufgaben habe ich?", "Steht Milch auf der Einkaufsliste?" ---------- */
+function listenfrage(text){
+  let t = " " + text.toLowerCase().replace(/[.,!?:]+/g, " ") + " ";
+  t = t.replace(/ (?:hey|hallo|schwimmbutz|bitte|mal|noch|denn|gerade|aktuell|eigentlich|alles|mir|uns|jetzt|schon|kannst du|könntest du)(?= )/g, "").replace(/\s+/g, " ").trim();
+  const L = "(?:(?:auf|in|unter|bei) )?(?:(?:der|den|die|dem|meiner|meinen|meine|unserer|unseren|unsere) )?(einkaufsliste|einkaufszettel|einkauf|einkäufe|aufgabenliste|aufgaben|to-?do-?liste|to-?dos?|notizliste|notizen)";
+  const welche = x => /^eink/.test(x) ? "einkauf" : /^noti/.test(x) ? "notizen" : "aufgaben", q = x => t.match(new RegExp(`^${x}$`));
+  let m;
+  if (m = q(`(?:(?:was|welche (?:sachen|einträge|punkte)|wie ?viele? (?:sachen |einträge |punkte )?)(?: ?(?:steht|stehen|ist|sind|haben wir|habe? ich|gibt es))?|lies|lese|nenne?|sage?|zeige?) ${L}(?: (?:drauf|drin|offen|vor|an))?`)) return {liste: welche(m[1])};
+  if (m = q(`${L}(?: vorlesen| lesen)?`)) return {liste: welche(m[1])};
+  if (m = q(`(?:welche|wie ?viele|habe? ich|haben wir|gibt es) (?:offene[n]? )?(aufgaben|notizen|einkäufe|to-?dos)(?: (?:habe? ich|haben wir|gibt es|stehen|sind))?(?: (?:offen|an|zu erledigen))?`)) return {liste: welche(m[1])};
+  if (q("was (?:(?:muss|müssen|soll|sollen|wollte|wollten) )?(?:(?:ich|wir) )?(?:heute |morgen )?(?:ein)?kaufen") || q("was (?:brauche|brauchen) (?:ich|wir)(?: (?:vom|aus dem) (?:einkaufen|supermarkt|laden))?")) return {liste: "einkauf"};
+  if (q("was (?:muss|müssen|habe?|haben) (?:ich|wir) (?:heute )?(?:erledigen|machen|tun|zu tun|zu erledigen)")) return {liste: "aufgaben"};
+  if (m = q(`(?:steht|stehen|ist|sind|haben wir|habe? ich) (.+?) (?:auf|in|unter) (?:der |den |meiner |meinen |unserer |unseren )?(einkaufsliste|einkaufszettel|aufgabenliste|aufgaben|to-?do-?liste|notizen)(?: drauf)?`)) return {liste: welche(m[2]), suche: m[1].replace(/^(?:die|der|das|den|ein|eine|einen) /, "")};
+}
+async function listenAntwort(frage, b){
+  const alt = await aktuell(), alle = alleEintraege().filter(e => e.liste === b.liste), offenE = alle.filter(e => !e.ok), fertig = alle.filter(e => e.ok), namen = l => l.map(e => e.text).join(", ");
+  const wo = {einkauf: "auf der Einkaufsliste", aufgaben: "bei den Aufgaben", notizen: "in den Notizen"}[b.liste], n = offenE.length;
+  let a;
+  if (b.suche){
+    const l = alle.filter(e => e.text.toLowerCase().includes(b.suche)), o = l.filter(e => !e.ok);
+    a = o.length ? `Ja, ${wo} steht: ${namen(o)}.` : l.length ? `${namen(l)} ist schon abgehakt.` : `Nein, „${gross(b.suche)}“ steht nicht ${wo}.`;
+  } else if (!n) a = fertig.length ? `${gross(wo)} ist alles abgehakt.` : `${gross(wo)} steht nichts.`;
+  else {
+    a = `${gross(wo)} ${n === 1 ? "steht ein Eintrag" : `stehen ${n} Einträge`}:\n${offenE.map(e => e.text).join("\n")}`;
+    if (fertig.length) a += `\nSchon abgehakt: ${namen(fertig)}.`;
+  }
+  antworte(frage, a + alt, knopf(`${gross(LISTEN[b.liste].toLowerCase())} öffnen`, () => zeigeListe(b.liste)));
 }
 /* ---------- Ende Termine ---------- */
 
 /* ---------- Stimme (Vorlesen mit der Stimme des Handys) ---------- */
 const kannSprechen = "speechSynthesis" in window;
-let vorlesen = lager.lies("stimme", false);
+let vorlesen = lager.lies("stimme_an", true);   // von Anfang an eingeschaltet, oben rechts abschaltbar
 function stimmeZeigen(){ $("stimme").hidden = !kannSprechen; $("stimme").textContent = vorlesen ? "Stimme an" : "Stimme aus"; $("stimme").setAttribute("aria-pressed", vorlesen); $("stimme").classList.toggle("an", vorlesen); }
 stimmeZeigen();
-$("stimme").onclick = () => { vorlesen = !vorlesen; lager.merke("stimme", vorlesen); stimmeZeigen(); speechSynthesis.cancel(); if (vorlesen) sprechen("Stimme ist an."); };
-function sprechen(text){
-  if (!kannSprechen || !vorlesen) return;
+$("stimme").onclick = () => { vorlesen = !vorlesen; lager.merke("stimme_an", vorlesen); stimmeZeigen(); speechSynthesis.cancel(); if (vorlesen) sprechen("Stimme ist an."); };
+let saetze = [];                               // Verweis behalten, sonst bricht manches Handy mitten im Satz ab
+function sprechen(text, immer){
+  if (!kannSprechen || !(vorlesen || immer)) return;
   speechSynthesis.cancel();
-  const s = new SpeechSynthesisUtterance(text); s.lang = "de-DE";
-  const d = speechSynthesis.getVoices().find(v => v.lang.startsWith("de")); if (d) s.voice = d;
-  s.onstart = () => setZustand("spricht"); s.onend = s.onerror = () => { if (zustand === "spricht") setZustand("bereit"); };
-  speechSynthesis.speak(s);
+  const d = speechSynthesis.getVoices().filter(v => v.lang.replace("_", "-").startsWith("de")), stimme = d.find(v => v.lang === "de-DE" && v.default) || d.find(v => v.lang.replace("_", "-") === "de-DE") || d[0];
+  // Zeile für Zeile sprechen: mit Pausen dazwischen und ohne Abbruch bei langen Listen
+  const teile = text.replace(/[„“()]/g, " ").replace(/(\d\d):00 Uhr/g, (x, h) => +h + " Uhr").replace(/(\d\d):(\d\d) Uhr/g, (x, h, m) => `${+h} Uhr ${+m}`).split("\n").map(x => x.trim()).filter(Boolean);
+  const meine = saetze = teile.map(x => { const s = new SpeechSynthesisUtterance(x); s.lang = "de-DE"; if (stimme) s.voice = stimme; return s; });
+  const ende = () => { if (saetze === meine && zustand === "spricht") setZustand("bereit"); };
+  meine.forEach((s, i) => { s.onstart = () => { if (saetze === meine) setZustand("spricht"); }; s.onerror = ende; if (i === meine.length - 1) s.onend = ende; speechSynthesis.speak(s); });
 }
+// iPhone: Ton ist erst nach einer Berührung erlaubt, darum beim ersten Tippen kurz lautlos freischalten
+if (kannSprechen) addEventListener("click", () => { if (speechSynthesis.speaking) return; const s = new SpeechSynthesisUtterance(" "); s.volume = 0; speechSynthesis.speak(s); }, {once: true, capture: true});
 
 /* ---------- Wetter (Open-Meteo, kostenlos, ohne Anmeldung) ---------- */
 const WCODE = {0:["☀️","klar"],1:["🌤️","meist klar"],2:["⛅","teils bewölkt"],3:["☁️","bedeckt"],45:["🌫️","Nebel"],48:["🌫️","Reifnebel"],
@@ -780,8 +855,10 @@ async function wetterZeigen(box, ort, tag, merken){
 
 /* ---------- Befehle und Fragen ---------- */
 const merken = (f, a) => { verlauf.push({t: Date.now(), f, a}); verlauf = verlauf.slice(-40); lager.merke("verlauf", verlauf); };
-function antworte(frage, antwort){
-  const f = fenster("antwort", "SCHWIMMBUTZ"); f.append(el("p", "frage", frage), el("p", "antwort", antwort)); merken(frage, antwort); sprechen(antwort);
+function antworte(frage, antwort, zusatz){
+  const f = fenster("antwort", "SCHWIMMBUTZ"); f.append(el("p", "frage", frage), el("p", "antwort", antwort)); merken(frage, antwort);
+  if (zusatz){ const g = el("div", "gitter"); g.append(zusatz); if (kannSprechen) g.append(knopf("Vorlesen", () => sprechen(antwort, true))); f.append(g); }
+  sprechen(antwort);
 }
 function wetterbefehl(t){
   if (!/\b(wetter|regnet es|temperatur draußen|wie warm|wie kalt)\b/i.test(t)) return;
@@ -796,7 +873,8 @@ async function fragen(text){
   text = text.trim(); if (!text) return;
   const liste = listenbefehl(text);
   if (liste){ eintragen(...liste); return antworte(text, `„${liste[1]}“ steht jetzt unter ${({einkauf:"Einkauf",aufgaben:"Aufgaben",notizen:"Notizen"})[liste[0]]}.`); }
-  const termin = terminbefehl(text); if (termin) return terminAntwort(text, termin);
+  const lf = listenfrage(text); if (lf) return listenAntwort(text, lf);
+  const termin = terminbefehl(text) || wannbefehl(text); if (termin) return terminAntwort(text, termin);
   if (/^(wie\s?viel uhr|wie spät)/i.test(text)) return antworte(text, `Es ist ${new Date().toLocaleTimeString("de-DE", {hour:"2-digit",minute:"2-digit"})} Uhr.`);
   if (/^(welcher tag|welches datum|der wievielte)/i.test(text)) return antworte(text, `Heute ist ${new Date().toLocaleDateString("de-DE", {weekday:"long",day:"numeric",month:"long",year:"numeric"})}.`);
   const w = wetterbefehl(text);
