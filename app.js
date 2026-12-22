@@ -86,7 +86,7 @@ function bgZeichnen(t, f60){         // f60 = vergangene Zeit in 1/60-Sekunden
 /* ---------- Menü ---------- */
 const ICON = {
   wetter:'<circle cx="8" cy="8" r="3"/><path d="M8 2v1.5M3.8 3.8l1 1M2 8h1.5M12.2 3.8l-1 1"/><path d="M7 19h10a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A3 3 0 0 0 7 19z"/>',
-  news:'<path d="M4 5h13v14H5.5A1.5 1.5 0 0 1 4 17.5zM17 9h3v8.5a1.5 1.5 0 0 1-3 0M7 9h7M7 12.5h7M7 16h4"/>',
+  kalender:'<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01M8 17.300h.01M12 17.300h.01"/>',
   claude:'<path d="M12 2.5l2.2 6.3 6.3 2.2-6.3 2.2L12 19.5l-2.2-6.3L3.5 11l6.3-2.2z"/>',
   sprache:'<path d="M3 6h10M8 3.5V6M11 6c-1 4-4 7-7.5 8.500M5.500 9c1.500 2.500 4 4.500 6.500 5.500M12 20.500l4.500-10 4.500 10M13.500 17.500h6"/>',
   einkauf:'<path d="M3 4h2.500l2.200 11h10l2-8H6.200"/><circle cx="9" cy="19" r="1.500"/><circle cx="16.500" cy="19" r="1.500"/>',
@@ -102,7 +102,7 @@ const MENUE = [
   {id:"verlauf", titel:"VERLAUF", icon:"verlauf"},
   {id:"sprache", titel:"ÜBERSETZEN", icon:"sprache"},
   {id:"claude", titel:"FRAGEN", icon:"claude", orange:true},
-  {id:"news", titel:"NACHRICHTEN", icon:"news"}
+  {id:"kalender", titel:"KALENDER", icon:"kalender"}
 ];
 const LISTEN = {einkauf:"EINKAUF", aufgaben:"AUFGABEN", notizen:"NOTIZEN"};
 
@@ -311,7 +311,8 @@ $("untermenue").addEventListener("click", e => {
 addEventListener("pointerup", () => {
   if (!ziehen) return;
   ziehen = false; loslassen();
-  if (bewegt && performance.now() - letzteT > 80) tempo = 0;   // Finger stand still -> nicht weiterschleudern buehne.classList.remove("zieht");
+  if (bewegt && performance.now() - letzteT > 80) tempo = 0;   // Finger stand still -> nicht weiterschleudern
+  buehne.classList.remove("zieht");
   if (!bewegt){
     tempo = 0;
     if (startEl){
@@ -331,7 +332,7 @@ buehne.addEventListener("wheel", e => { tempo += (e.deltaY > 0 ? 1 : -1) * 1.2; 
 /* ---------- Fenster ---------- */
 let offen = null;
 function fenster(id, titel){
-  offen = id; pause = true; $("titel").textContent = titel; $("inhalt").textContent = "";
+  offen = id; pause = true; $("fenster").classList.toggle("hoch", id === "kalender"); $("titel").textContent = titel; $("inhalt").textContent = "";
   $("fenster").classList.add("offen"); $("untermenue").classList.add("offen"); $("inhalt").scrollTop = 0;
   return $("inhalt");
 }
@@ -345,6 +346,7 @@ function tippen(vorgabe, hinweis){ $("feld").value = vorgabe || ""; $("feld").pl
 function oeffneMenue(id){
   if (LISTEN[id]) return zeigeListe(id);
   if (id === "verlauf") return zeigeVerlauf();
+  if (id === "kalender") return zeigeKalender();
   const f = fenster(id, MENUE.find(m => m.id === id).titel), g = el("div", "gitter");
   const frage = (text, was) => g.append(knopf(text, () => anClaude(was)));
   if (id === "wetter"){
@@ -353,12 +355,6 @@ function oeffneMenue(id){
     z.append(i, b); f.append(z, box);
     z.onsubmit = e => { e.preventDefault(); i.blur(); const o = i.value.trim(); if (o) wetterZeigen(box, o, 0, true); };
     wetterZeigen(box, i.value, 0); return;
-  } else if (id === "news"){
-    const t = el("a", "hbtn breit", "Tagesschau öffnen"); t.href = "https://www.tagesschau.de/"; t.target = "_blank"; t.rel = "noopener"; f.append(t, el("p", "leise", "Oder von Claude zusammenfassen lassen:"));
-    frage("Deutschland", "Was sind heute die wichtigsten Nachrichten in Deutschland? Höchstens fünf, je ein bis zwei Sätze.");
-    frage("Welt", "Was sind heute die wichtigsten Nachrichten weltweit? Höchstens fünf, je ein bis zwei Sätze.");
-    frage("Köln", "Was gibt es heute Neues in Köln? Höchstens fünf Meldungen, je ein bis zwei Sätze.");
-    frage("Technik", "Was sind die wichtigsten Technik-Nachrichten der letzten Tage? Höchstens fünf, je ein bis zwei Sätze.");
   } else if (id === "sprache"){
     f.append(el("p", "leise", "Sprache wählen, dann den Text unten eintippen."));
     ["Englisch","Türkisch","Spanisch","Französisch","Italienisch","Deutsch"].forEach(s => g.append(knopf(s, () => { schliessen(); tippen(`Übersetze ins ${s === "Deutsch" ? "Deutsche" : s + "e"}: `); })));
@@ -440,6 +436,7 @@ function zeigeListe(id){
   auffrischen();
 }
 function auffrischen(){
+  if (offen === "kalender") return kalenderZeichnen();
   if (!LISTEN[offen] || !$("punkte")) return;
   const box = $("punkte"), meine = alleEintraege().filter(e => e.liste === offen), alte = eigeneAlte.filter(e => e.liste === offen);
   $("listenhinweis").textContent = verbunden ? "Gemeinsame Liste: Jeder mit dem Link kann sie lesen und ändern." : "Gerade keine Verbindung. Neue Einträge werden später übertragen.";
@@ -458,6 +455,67 @@ function auffrischen(){
     w.onclick = () => aendern(id, null);
     l.append(c, el("span", "", e.text)); p.append(l, w); box.append(p);
   });
+}
+
+/* ---------- Kalender (gemeinsam wie die Listen, Einträge zusätzlich mit datum und evtl. uhr) ---------- */
+const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const vonIso = t => new Date(t + "T12:00");
+let kalTag = iso(new Date()), kalMonat = kalTag.slice(0, 7);
+const termine = () => alleEintraege().filter(e => e.liste === "kalender" && /^\d{4}-\d\d-\d\d$/.test(e.datum))
+  .sort((a, b) => (a.datum + (a.uhr || "")).localeCompare(b.datum + (b.uhr || "")));
+function kalBlaettern(n){
+  const d = vonIso(kalMonat + "-01"); d.setMonth(d.getMonth() + n); kalMonat = iso(d).slice(0, 7);
+  kalTag = kalMonat === iso(new Date()).slice(0, 7) ? iso(new Date()) : kalMonat + "-01"; kalenderZeichnen();
+}
+function kalWaehlen(t){ kalTag = t; kalMonat = t.slice(0, 7); kalenderZeichnen(); }
+function zeigeKalender(){
+  kalTag = iso(new Date()); kalMonat = kalTag.slice(0, 7);
+  const f = fenster("kalender", "KALENDER"), kopf = el("div", "kalkopf"), mon = el("b"), zur = knopf("‹", () => kalBlaettern(-1)), vor = knopf("›", () => kalBlaettern(1));
+  zur.setAttribute("aria-label", "Voriger Monat"); vor.setAttribute("aria-label", "Nächster Monat");
+  mon.id = "kalmonat"; mon.setAttribute("aria-live", "polite"); kopf.append(zur, mon, vor);
+  const g = el("div", "kalgitter"), tag = el("h3"), box = el("div"), bald = el("div"), hinweis = el("p", "leise");
+  g.id = "kaltage"; tag.id = "kaltag"; box.id = "kaltermine"; bald.id = "kalbald"; hinweis.id = "kalhinweis";
+  const z = el("form", "neu kalneu"), i = el("input"), l = el("label", "leise", "Uhrzeit (freiwillig)"), u = el("input"), b = el("button", "hbtn", "Eintragen");
+  i.id = "neuertermin"; i.placeholder = "Neuer Termin"; i.maxLength = TEXTLAENGE; i.setAttribute("aria-label", "Neuer Termin"); u.type = "time"; u.id = "terminuhr"; l.htmlFor = u.id;
+  z.append(i, l, u, b); f.append(kopf, g, tag, box, z, bald, hinweis);
+  z.onsubmit = e => {
+    e.preventDefault(); const t = i.value.trim(); if (!t){ i.focus(); return; }
+    const neu = {liste: "kalender", text: t.slice(0, TEXTLAENGE), ok: false, zeit: Date.now(), datum: kalTag};
+    if (/^\d\d:\d\d/.test(u.value)) neu.uhr = u.value.slice(0, 5);
+    i.value = u.value = ""; i.blur(); aendern(neueId(), neu);
+  };
+  kalenderZeichnen();
+}
+function kalenderZeichnen(){
+  const g = $("kaltage"); if (!g) return;
+  const alle = termine(), heute = iso(new Date()), erster = vonIso(kalMonat + "-01"), belegt = {};
+  alle.forEach(e => { belegt[e.datum] = (belegt[e.datum] || 0) + 1; });
+  $("kalmonat").textContent = erster.toLocaleDateString("de-DE", {month:"long", year:"numeric"});
+  g.textContent = "";
+  ["Mo","Di","Mi","Do","Fr","Sa","So"].forEach(t => g.append(el("span", "leise", t)));
+  const tage = new Date(erster.getFullYear(), erster.getMonth() + 1, 0).getDate();
+  for (let n = 1; n <= tage; n++){
+    const t = `${kalMonat}-${String(n).padStart(2,"0")}`, b = el("button", (t === heute ? "heute " : "") + (t === kalTag ? "wahl " : "") + (belegt[t] ? "belegt" : ""), n);
+    b.type = "button"; b.onclick = () => kalWaehlen(t); b.setAttribute("aria-pressed", t === kalTag);
+    b.setAttribute("aria-label", vonIso(t).toLocaleDateString("de-DE", {day:"numeric", month:"long"}) + (belegt[t] ? `, ${belegt[t]} Termin${belegt[t] > 1 ? "e" : ""}` : ""));
+    if (n === 1) b.style.gridColumnStart = (erster.getDay() + 6) % 7 + 1;
+    g.append(b);
+  }
+  $("kaltag").textContent = (kalTag === heute ? "Heute, " : "") + vonIso(kalTag).toLocaleDateString("de-DE", {weekday:"long", day:"numeric", month:"long"});
+  const box = $("kaltermine"), meine = alle.filter(e => e.datum === kalTag); box.textContent = "";
+  if (!meine.length) box.append(el("p", "leise", "Keine Termine."));
+  meine.forEach(e => {
+    const p = el("div", "punkt termin"), w = el("button", "", "×"); w.type = "button"; w.setAttribute("aria-label", "Löschen: " + e.text);
+    w.onclick = () => aendern(e.id, null);
+    p.append(el("b", "", e.uhr || "–"), el("span", "", e.text), w); box.append(p);
+  });
+  const bald = $("kalbald"), naechste = alle.filter(e => e.datum >= heute && e.datum !== kalTag).slice(0, 5); bald.textContent = "";
+  if (naechste.length) bald.append(el("h3", "", "Nächste Termine"));
+  naechste.forEach(e => {
+    const b = el("button", "naechster"); b.type = "button"; b.onclick = () => { kalWaehlen(e.datum); $("inhalt").scrollTop = 0; };
+    b.append(el("b", "", vonIso(e.datum).toLocaleDateString("de-DE", {weekday:"short", day:"2-digit", month:"2-digit"}) + (e.uhr ? " " + e.uhr : "")), el("span", "", e.text)); bald.append(b);
+  });
+  $("kalhinweis").textContent = verbunden ? "Gemeinsamer Kalender: Jeder mit dem Link kann ihn lesen und ändern." : "Gerade keine Verbindung. Neue Termine werden später übertragen.";
 }
 addEventListener("online", verbinden);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) verbinden(); });
