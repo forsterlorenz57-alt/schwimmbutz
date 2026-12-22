@@ -142,3 +142,10 @@ a.hbtn{display:flex!important;align-items:center;justify-content:center;text-ali
 .kalfrei{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:8px;font-size:13px;line-height:1.5}
 .kalfrei span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:6px;background:currentColor}
 .kalfrei .f{color:#ff8f9b}.kalfrei .s{color:#7fdcb4}
+
+/* Zugangscode */
+#schloss{position:fixed;inset:0;z-index:200;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:12px;overflow-y:auto;
+  padding:calc(24px + env(safe-area-inset-top)) max(24px,calc(50vw - 190px)) calc(24px + env(safe-area-inset-bottom))}
+#schloss h2{margin:0;font:400 20px var(--mono);letter-spacing:.2em;color:var(--cyan);text-align:center}
+#schloss p{margin:0;text-align:center;font-size:15px;line-height:1.5}
+#schloss input{flex:none;width:100%}#schloss .breit{margin:0}#schloss .meldung{min-height:24px;color:#fff}

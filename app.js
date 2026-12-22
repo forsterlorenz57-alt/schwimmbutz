@@ -390,17 +390,93 @@ function aendern(id, eintrag){
   offeneAenderungen[id] = eintrag; lager.merke("warte", offeneAenderungen); auffrischen(); senden();
 }
 function eintragen(liste, text){ aendern(neueId(), {liste, text: text.slice(0, TEXTLAENGE), ok: false, zeit: Date.now()}); }
+/* ---------- Zugangscode ----------
+   Der Code selbst wird nirgends gespeichert. Aus ihm wird ein langer Schlüssel berechnet, und die Datenbank
+   gibt die Einträge nur unter genau diesem Schlüssel heraus (geprüft von den Firebase-Regeln, nicht nur von dieser Seite). */
+let schluessel = lager.lies("schluessel", null), gesperrt = !schluessel && lager.lies("gesperrt", false);
+const CODELAENGE = 8;
+const basis = (k = schluessel) => DATENBANK + (k ? `/raum/${k}` : "") + "/eintraege";
+async function schluesselAus(code){
+  const roh = await crypto.subtle.importKey("raw", new TextEncoder().encode(code.trim().normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
+  const b = await crypto.subtle.deriveBits({name:"PBKDF2", hash:"SHA-256", salt: new TextEncoder().encode("schwimmbutz-zugang-1"), iterations: 300000}, roh, 256);
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2,"0")).join("");
+}
+async function abruf(url, optionen){
+  const ab = new AbortController(), t = setTimeout(() => ab.abort(), 10000);
+  try { return await fetch(url, {...optionen, signal: ab.signal, cache: "no-store"}); } finally { clearTimeout(t); }
+}
+async function zugang(k = schluessel){
+  try { const r = await abruf(basis(k) + ".json?shallow=true"); return r.ok ? "ok" : r.status === 401 || r.status === 403 ? "zu" : "offline"; } catch(e){ return "offline"; }
+}
+function sperren(){
+  if (gesperrt && $("schloss")) return;
+  gesperrt = true; schluessel = null; stand = {}; strom?.close(); strom = null; verbunden = false;
+  lager.merke("gesperrt", true); lager.merke("schluessel", null); lager.merke("stand", stand);
+  schliessen(); schlossZeigen(false);
+}
+async function pruefen(){                      // Code inzwischen eingerichtet, geändert oder aufgehoben?
+  if (!DATENBANK) return;
+  const k = schluessel, z = await zugang(k); if (k !== schluessel) return;
+  if (z === "zu"){ if (!gesperrt && !$("schloss")) sperren(); }
+  else if (z === "ok" && gesperrt) oeffnen(null);
+}
+function oeffnen(k){
+  schluessel = k; gesperrt = false; stand = {};
+  lager.merke("schluessel", k); lager.merke("gesperrt", false); lager.merke("stand", stand);
+  $("schloss")?.remove(); [...document.body.children].forEach(e => { e.inert = false; });
+  verbinden(); return senden();
+}
+function schlossZeigen(neu){
+  $("schloss")?.remove();
+  const box = el("form"), h = el("h2", "", neu ? "CODE FESTLEGEN" : "SCHWIMMBUTZ"), info = el("p", "leise", neu
+    ? `Alle brauchen diesen Code, um die App zu öffnen. Mindestens ${CODELAENGE} Zeichen, am besten zwei bis drei Wörter. Nimm kein Passwort, das du woanders benutzt.` : "Gib den Code ein. Dieses Gerät merkt sich den Zugang.");
+  const feld = (name, id) => { const i = el("input"); i.type = "password"; i.id = id; i.placeholder = name; i.setAttribute("aria-label", name); i.autocomplete = neu ? "new-password" : "current-password"; i.maxLength = 100; return i; };
+  const a = feld("Code", "code1"), b = neu ? feld("Code wiederholen", "code2") : null, los = el("button", "hbtn breit", neu ? "Code festlegen" : "Öffnen"), meldung = el("p", "meldung");
+  const zeigen = knopf("Code anzeigen", () => { const an = a.type === "password"; [a, b].forEach(i => { if (i) i.type = an ? "text" : "password"; }); zeigen.textContent = an ? "Code verbergen" : "Code anzeigen"; });
+  meldung.setAttribute("role", "alert"); box.id = "schloss"; box.append(h, info, a, ...(b ? [b] : []), los, zeigen, meldung);
+  [...document.body.children].forEach(e => { e.inert = true; }); document.body.append(box);
+  if (neu) abruf(basis("0") + ".json").then(r => { if (r.ok) throw 0; meldung.textContent = "Verbindung zur Datenbank steht."; }).catch(() => { meldung.textContent = "Gerade keine Verbindung zur Datenbank."; });
+  box.onsubmit = async e => {
+    e.preventDefault(); const code = a.value.trim();
+    if (neu && code.length < CODELAENGE){ meldung.textContent = `Der Code braucht mindestens ${CODELAENGE} Zeichen.`; return; }
+    if (neu && code !== b.value.trim()){ meldung.textContent = "Die beiden Eingaben sind verschieden."; return; }
+    if (!code) return;
+    los.disabled = true; meldung.textContent = "Einen Moment …";
+    try {
+      const k = await schluesselAus(code);
+      if (neu) await einrichten(k);
+      else {
+        const z = await zugang(k);
+        if (z === "ok") await oeffnen(k);
+        else { meldung.textContent = z === "zu" ? "Der Code stimmt nicht." : "Keine Verbindung. Versuch es gleich noch einmal."; a.select(); }
+      }
+    } catch(x){ meldung.textContent = typeof x === "string" ? x : "Keine Verbindung. Versuch es gleich noch einmal."; }
+    los.disabled = false;
+  };
+}
+async function einrichten(k){
+  const vorher = await abruf(DATENBANK + "/eintraege.json");
+  if (!vorher.ok) throw "Es gibt schon einen Code. Öffne die App normal und gib ihn ein.";
+  const alte = await vorher.json() || {};
+  const r = await abruf(DATENBANK + "/zugang/schluessel.json", {method:"PUT", body: JSON.stringify(k)});
+  if (!r.ok) throw "Der Code konnte nicht gespeichert werden. Vielleicht gibt es schon einen.";
+  offeneAenderungen = {...alte, ...offeneAenderungen}; lager.merke("warte", offeneAenderungen);   // Einträge umziehen
+  history.replaceState(null, "", location.pathname);
+  await oeffnen(k);
+  if (!Object.keys(offeneAenderungen).length) for (const id in alte) await abruf(`${DATENBANK}/eintraege/${id}.json`, {method:"DELETE"}).catch(() => {});
+}
 async function senden(){
-  if (sendet || !DATENBANK) return;
+  if (sendet || !DATENBANK || gesperrt) return;
   sendet = true;
   try {
     for (const id of Object.keys(offeneAenderungen)){
       const e = offeneAenderungen[id], ab = new AbortController(), t = setTimeout(() => ab.abort(), 10000);
       let r;
-      try { r = await fetch(`${DATENBANK}/eintraege/${id}.json`, e ? {method:"PUT", body: JSON.stringify(e), signal: ab.signal} : {method:"DELETE", signal: ab.signal}); }
+      try { r = await fetch(`${basis()}/${id}.json`, e ? {method:"PUT", body: JSON.stringify(e), signal: ab.signal} : {method:"DELETE", signal: ab.signal}); }
       finally { clearTimeout(t); }
       if (r.ok){ if (e) stand[id] = e; else delete stand[id]; }
       else if (r.status !== 400 && r.status !== 401 && r.status !== 403) throw new Error("HTTP " + r.status);
+      else if (await zugang() !== "ok"){ pruefen(); throw new Error("kein Zugang"); }
       else patzer();                           // Server lehnt den Eintrag ab: nicht endlos wiederholen
       if (offeneAenderungen[id] === e) delete offeneAenderungen[id];
       lager.merke("warte", offeneAenderungen); lager.merke("stand", stand);
@@ -408,9 +484,9 @@ async function senden(){
   } catch(e){} finally { sendet = false; auffrischen(); }
 }
 function verbinden(){
-  if (!DATENBANK) return;
+  if (!DATENBANK || gesperrt) return;
   strom?.close();
-  const s = strom = new EventSource(DATENBANK + "/eintraege.json");
+  const s = strom = new EventSource(basis() + ".json");
   const nachricht = teil => ev => {
     if (s !== strom) return;
     let d; try { d = JSON.parse(ev.data); } catch(e){ return; }
@@ -424,7 +500,8 @@ function verbinden(){
     verbunden = true; lager.merke("stand", stand); auffrischen(); senden();
   };
   s.addEventListener("put", nachricht(false)); s.addEventListener("patch", nachricht(true));
-  s.onerror = () => { if (s === strom){ verbunden = false; auffrischen(); if (s.readyState === 2) setTimeout(() => { if (s === strom) verbinden(); }, 5000); } };
+  ["cancel", "auth_revoked"].forEach(n => s.addEventListener(n, () => { if (s === strom) pruefen(); }));
+  s.onerror = () => { if (s === strom){ if (s.readyState === 2) pruefen(); verbunden = false; auffrischen(); if (s.readyState === 2) setTimeout(() => { if (s === strom) verbinden(); }, 5000); } };
 }
 const patzer = () => { $("statustext").textContent = "EIN EINTRAG WURDE NICHT GESPEICHERT"; };
 function zeigeListe(id){
@@ -439,7 +516,7 @@ function auffrischen(){
   if (offen === "kalender") return kalenderZeichnen();
   if (!LISTEN[offen] || !$("punkte")) return;
   const box = $("punkte"), meine = alleEintraege().filter(e => e.liste === offen), alte = eigeneAlte.filter(e => e.liste === offen);
-  $("listenhinweis").textContent = verbunden ? "Gemeinsame Liste: Jeder mit dem Link kann sie lesen und ändern." : "Gerade keine Verbindung. Neue Einträge werden später übertragen.";
+  $("listenhinweis").textContent = verbunden ? "Gemeinsame Liste: Alle mit Zugang können sie lesen und ändern." : "Gerade keine Verbindung. Neue Einträge werden später übertragen.";
   box.textContent = "";
   if (alte.length) box.append(knopf(`${alte.length} alte${alte.length === 1 ? "n Eintrag" : " Einträge"} von diesem Gerät für alle freigeben`, () => {
     alte.forEach(e => { offeneAenderungen[neueId()] = {liste: e.liste, text: String(e.text).slice(0, TEXTLAENGE), ok: !!e.ok, zeit: e.zeit || Date.now()}; });
@@ -537,10 +614,10 @@ function kalenderZeichnen(){
     const b = el("button", "naechster"); b.type = "button"; b.onclick = () => { kalWaehlen(e.datum); $("inhalt").scrollTop = 0; };
     b.append(el("b", "", vonIso(e.datum).toLocaleDateString("de-DE", {weekday:"short", day:"2-digit", month:"2-digit"}) + (e.uhr ? " " + e.uhr : "")), el("span", "", e.text)); bald.append(b);
   });
-  $("kalhinweis").textContent = verbunden ? "Gemeinsamer Kalender: Jeder mit dem Link kann ihn lesen und ändern. Geht auch per Sprache: „Termin morgen 15 Uhr Zahnarzt“." : "Gerade keine Verbindung. Neue Termine werden später übertragen.";
+  $("kalhinweis").textContent = verbunden ? "Gemeinsamer Kalender: Alle mit Zugang können ihn lesen und ändern. Geht auch per Sprache: „Termin morgen 15 Uhr Zahnarzt“." : "Gerade keine Verbindung. Neue Termine werden später übertragen.";
 }
 addEventListener("online", verbinden);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) verbinden(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden){ verbinden(); if (gesperrt) pruefen(); } });
 setInterval(() => { if (Object.keys(offeneAenderungen).length) senden(); }, 15000);
 // "Setz Milch auf die Einkaufsliste", "Notiere: ...", "Neue Aufgabe: ..." erkennt die App selbst
 function listenbefehl(t){
@@ -781,7 +858,10 @@ function neuAufbauen(){
 addEventListener("resize", () => { clearTimeout(neuAufbauen.t); neuAufbauen.t = setTimeout(neuAufbauen, 120); });
 
 
-bgAufbau(); ringBauen(); setZustand("bereit"); verbinden();
+bgAufbau(); ringBauen(); setZustand("bereit");
+if (new URLSearchParams(location.search).has("einrichten") && !schluessel) schlossZeigen(true);
+else if (gesperrt){ schlossZeigen(false); pruefen(); }
+else { verbinden(); pruefen(); }
 requestAnimationFrame(schleife);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 navigator.storage?.persist?.().catch?.(() => {});
