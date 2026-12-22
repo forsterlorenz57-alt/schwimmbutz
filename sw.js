@@ -1,5 +1,5 @@
 // Damit Schwimmbutz auch ohne Internet startet. Neue Versionen aus dem Netz haben immer Vorrang.
-const SPEICHER = "schwimmbutz-web-v6";
+const SPEICHER = "schwimmbutz-web-v7";
 const DATEIEN = ["./", "style.css", "app.js", "manifest.webmanifest", "apple-touch-icon.png", "icon-192.png", "favicon.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(SPEICHER).then(c => c.addAll(DATEIEN)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(n => Promise.all(n.filter(x => x.startsWith("schwimmbutz-web") && x !== SPEICHER).map(x => caches.delete(x)))).then(() => self.clients.claim())));

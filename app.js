@@ -394,7 +394,7 @@ function eintragen(liste, text){ aendern(neueId(), {liste, text: text.slice(0, T
    Der Code selbst wird nirgends gespeichert. Aus ihm wird ein langer Schlüssel berechnet, und die Datenbank
    gibt die Einträge nur unter genau diesem Schlüssel heraus (geprüft von den Firebase-Regeln, nicht nur von dieser Seite). */
 let schluessel = lager.lies("schluessel", null), gesperrt = !schluessel && lager.lies("gesperrt", false);
-const CODELAENGE = 8;
+const CODELAENGE = 6;
 const basis = (k = schluessel) => DATENBANK + (k ? `/raum/${k}` : "") + "/eintraege";
 async function schluesselAus(code){
   const roh = await crypto.subtle.importKey("raw", new TextEncoder().encode(code.trim().normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
