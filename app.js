@@ -380,36 +380,88 @@ function zeigeVerlauf(){
   f.append(knopf("Verlauf löschen", () => { verlauf = []; lager.merke("verlauf", verlauf); zeigeVerlauf(); }));
 }
 
-/* ---------- Listen (nur auf diesem Gerät gespeichert) ---------- */
-let eintraege = lager.lies("eintraege", []);
-function sichern(){
-  try { localStorage.setItem("sb_eintraege", JSON.stringify(eintraege)); } catch(e){ patzer(); }
-  auffrischen();
+/* ---------- Listen (gemeinsam: jeder mit dem Link sieht und bearbeitet dieselben Einträge) ---------- */
+const DATENBANK = "https://schwimmbutz-default-rtdb.europe-west1.firebasedatabase.app";                          // Adresse der Firebase-Datenbank, ohne Schrägstrich am Ende
+const TEXTLAENGE = 300;
+let stand = lager.lies("stand", {});           // letzter bekannter Stand vom Server: {id: eintrag}
+let offeneAenderungen = lager.lies("warte", {}); // noch nicht übertragen: {id: eintrag oder null = gelöscht}
+let eigeneAlte = lager.lies("eintraege", []);  // Einträge aus der Zeit vor der gemeinsamen Liste
+let verbunden = false, sendet = false, strom = null;
+const alleEintraege = () => Object.entries({...stand, ...offeneAenderungen}).filter(([, e]) => e && e.text)
+  .map(([id, e]) => ({id, ...e})).sort((a, b) => (a.zeit || 0) - (b.zeit || 0) || (a.id < b.id ? -1 : 1));
+const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+function aendern(id, eintrag){
+  offeneAenderungen[id] = eintrag; lager.merke("warte", offeneAenderungen); auffrischen(); senden();
 }
-function eintragen(liste, text){
-  eintraege.push({id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), liste, text: text.slice(0, 2000), ok: false, zeit: Date.now()});
-  sichern();
+function eintragen(liste, text){ aendern(neueId(), {liste, text: text.slice(0, TEXTLAENGE), ok: false, zeit: Date.now()}); }
+async function senden(){
+  if (sendet || !DATENBANK) return;
+  sendet = true;
+  try {
+    for (const id of Object.keys(offeneAenderungen)){
+      const e = offeneAenderungen[id], ab = new AbortController(), t = setTimeout(() => ab.abort(), 10000);
+      let r;
+      try { r = await fetch(`${DATENBANK}/eintraege/${id}.json`, e ? {method:"PUT", body: JSON.stringify(e), signal: ab.signal} : {method:"DELETE", signal: ab.signal}); }
+      finally { clearTimeout(t); }
+      if (r.ok){ if (e) stand[id] = e; else delete stand[id]; }
+      else if (r.status !== 400 && r.status !== 401 && r.status !== 403) throw new Error("HTTP " + r.status);
+      else patzer();                           // Server lehnt den Eintrag ab: nicht endlos wiederholen
+      if (offeneAenderungen[id] === e) delete offeneAenderungen[id];
+      lager.merke("warte", offeneAenderungen); lager.merke("stand", stand);
+    }
+  } catch(e){} finally { sendet = false; auffrischen(); }
 }
-const patzer = () => { $("statustext").textContent = "SPEICHERN HAT NICHT GEKLAPPT – BITTE NOCHMAL"; };
+function verbinden(){
+  if (!DATENBANK) return;
+  strom?.close();
+  const s = strom = new EventSource(DATENBANK + "/eintraege.json");
+  const nachricht = teil => ev => {
+    if (s !== strom) return;
+    let d; try { d = JSON.parse(ev.data); } catch(e){ return; }
+    if (!d) return;
+    const [id, feld] = d.path.split("/").filter(Boolean);
+    if (!id) stand = teil ? {...stand, ...d.data} : d.data || {};
+    else if (feld){ if (stand[id]) stand[id] = {...stand[id], [feld]: d.data}; }
+    else if (teil) stand[id] = {...stand[id], ...d.data};
+    else stand[id] = d.data;
+    for (const k in stand) if (!stand[k]) delete stand[k];
+    verbunden = true; lager.merke("stand", stand); auffrischen(); senden();
+  };
+  s.addEventListener("put", nachricht(false)); s.addEventListener("patch", nachricht(true));
+  s.onerror = () => { if (s === strom){ verbunden = false; auffrischen(); if (s.readyState === 2) setTimeout(() => { if (s === strom) verbinden(); }, 5000); } };
+}
+const patzer = () => { $("statustext").textContent = "EIN EINTRAG WURDE NICHT GESPEICHERT"; };
 function zeigeListe(id){
   const f = fenster(id, LISTEN[id]), z = el("form", "neu"), i = el("input"), b = el("button", "hbtn", "Dazu");
-  i.id = "neuereintrag"; i.placeholder = "Neuer Eintrag"; i.setAttribute("aria-label", "Neuer Eintrag");
-  z.append(i, b); const box = el("div"); box.id = "punkte"; f.append(z, box);
+  i.id = "neuereintrag"; i.placeholder = "Neuer Eintrag"; i.maxLength = TEXTLAENGE; i.setAttribute("aria-label", "Neuer Eintrag");
+  const box = el("div"), hinweis = el("p", "leise"); box.id = "punkte"; hinweis.id = "listenhinweis";
+  z.append(i, b); f.append(z, hinweis, box);
   z.onsubmit = e => { e.preventDefault(); const t = i.value.trim(); if (!t) return; i.value = ""; eintragen(id, t); };
   auffrischen();
 }
 function auffrischen(){
   if (!LISTEN[offen] || !$("punkte")) return;
-  const box = $("punkte"), meine = eintraege.filter(e => e.liste === offen); box.textContent = "";
+  const box = $("punkte"), meine = alleEintraege().filter(e => e.liste === offen), alte = eigeneAlte.filter(e => e.liste === offen);
+  $("listenhinweis").textContent = verbunden ? "Gemeinsame Liste: Jeder mit dem Link kann sie lesen und ändern." : "Gerade keine Verbindung. Neue Einträge werden später übertragen.";
+  box.textContent = "";
+  if (alte.length) box.append(knopf(`${alte.length} alte${alte.length === 1 ? "n Eintrag" : " Einträge"} von diesem Gerät für alle freigeben`, () => {
+    alte.forEach(e => { offeneAenderungen[neueId()] = {liste: e.liste, text: String(e.text).slice(0, TEXTLAENGE), ok: !!e.ok, zeit: e.zeit || Date.now()}; });
+    eigeneAlte = eigeneAlte.filter(e => !alte.includes(e));
+    lager.merke("warte", offeneAenderungen); lager.merke("eintraege", eigeneAlte); auffrischen(); senden();
+  }));
   if (!meine.length){ box.append(el("p", "leise", "Noch leer.")); return; }
   meine.forEach(e => {
+    const {id, ...inhalt} = e;
     const p = el("div", "punkt" + (e.ok ? " ok" : "")), l = el("label"), c = el("input"), w = el("button", "", "×");
     c.type = "checkbox"; c.checked = !!e.ok; w.type = "button"; w.setAttribute("aria-label", "Löschen: " + e.text);
-    c.onchange = () => { e.ok = c.checked; sichern(); };
-    w.onclick = () => { eintraege = eintraege.filter(x => x !== e); sichern(); };
+    c.onchange = () => aendern(id, {...inhalt, ok: c.checked});
+    w.onclick = () => aendern(id, null);
     l.append(c, el("span", "", e.text)); p.append(l, w); box.append(p);
   });
 }
+addEventListener("online", verbinden);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) verbinden(); });
+setInterval(() => { if (Object.keys(offeneAenderungen).length) senden(); }, 15000);
 // "Setz Milch auf die Einkaufsliste", "Notiere: ...", "Neue Aufgabe: ..." erkennt die App selbst
 function listenbefehl(t){
   let m = t.match(/^(?:bitte\s+)?(?:setze?|schreibe?|pack|packe|tu|füge?)\s+(.+?)\s+(?:auf|in|zu|zur)\s+(?:die\s+|der\s+|meine\s+|meiner\s+)?(einkaufsliste|aufgabenliste|aufgaben|to-?do-?liste|notizen)(?:\s+hinzu)?[.!]?$/i);
@@ -557,7 +609,7 @@ function neuAufbauen(){
 addEventListener("resize", () => { clearTimeout(neuAufbauen.t); neuAufbauen.t = setTimeout(neuAufbauen, 120); });
 
 
-bgAufbau(); ringBauen(); setZustand("bereit");
+bgAufbau(); ringBauen(); setZustand("bereit"); verbinden();
 requestAnimationFrame(schleife);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 navigator.storage?.persist?.().catch?.(() => {});
