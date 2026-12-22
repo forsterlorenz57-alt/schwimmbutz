@@ -394,7 +394,9 @@ function eintragen(liste, text){ aendern(neueId(), {liste, text: text.slice(0, T
    Der Code selbst wird nirgends gespeichert. Aus ihm wird ein langer Schlüssel berechnet, und die Datenbank
    gibt die Einträge nur unter genau diesem Schlüssel heraus (geprüft von den Firebase-Regeln, nicht nur von dieser Seite). */
 let schluessel = lager.lies("schluessel", null), gesperrt = !schluessel && lager.lies("gesperrt", false);
-const CODELAENGE = 6;
+const CODELAENGE = 6, CODETAGE = 30;           // so viele Tage merkt sich ein Gerät den Zugang
+if (schluessel && !lager.lies("code_am", 0)) lager.merke("code_am", Date.now());
+const abgelaufen = () => !!schluessel && Date.now() - lager.lies("code_am", 0) > CODETAGE*864e5;
 const basis = (k = schluessel) => DATENBANK + (k ? `/raum/${k}` : "") + "/eintraege";
 async function schluesselAus(code){
   const roh = await crypto.subtle.importKey("raw", new TextEncoder().encode(code.trim().normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
@@ -419,17 +421,18 @@ async function pruefen(){                      // Code inzwischen eingerichtet, 
   const k = schluessel, z = await zugang(k); if (k !== schluessel) return;
   if (z === "zu"){ if (!gesperrt && !$("schloss")) sperren(); }
   else if (z === "ok" && gesperrt) oeffnen(null);
+  else if (z === "ok" && abgelaufen()) sperren();   // nur mit Internet, damit offline niemand ausgesperrt wird
 }
 function oeffnen(k){
   schluessel = k; gesperrt = false; stand = {};
-  lager.merke("schluessel", k); lager.merke("gesperrt", false); lager.merke("stand", stand);
+  lager.merke("schluessel", k); lager.merke("code_am", Date.now()); lager.merke("gesperrt", false); lager.merke("stand", stand);
   $("schloss")?.remove(); [...document.body.children].forEach(e => { e.inert = false; });
   verbinden(); return senden();
 }
 function schlossZeigen(neu){
   $("schloss")?.remove();
   const box = el("form"), h = el("h2", "", neu ? "CODE FESTLEGEN" : "SCHWIMMBUTZ"), info = el("p", "leise", neu
-    ? `Alle brauchen diesen Code, um die App zu öffnen. Mindestens ${CODELAENGE} Zeichen, am besten zwei bis drei Wörter. Nimm kein Passwort, das du woanders benutzt.` : "Gib den Code ein. Dieses Gerät merkt sich den Zugang.");
+    ? `Alle brauchen diesen Code, um die App zu öffnen. Mindestens ${CODELAENGE} Zeichen, am besten zwei bis drei Wörter. Nimm kein Passwort, das du woanders benutzt.` : `Gib den Code ein. Dieses Gerät fragt dann erst in ${CODETAGE} Tagen wieder.`);
   const feld = (name, id) => { const i = el("input"); i.type = "password"; i.id = id; i.placeholder = name; i.setAttribute("aria-label", name); i.autocomplete = neu ? "new-password" : "current-password"; i.maxLength = 100; return i; };
   const a = feld("Code", "code1"), b = neu ? feld("Code wiederholen", "code2") : null, los = el("button", "hbtn breit", neu ? "Code festlegen" : "Öffnen"), meldung = el("p", "meldung");
   const zeigen = knopf("Code anzeigen", () => { const an = a.type === "password"; [a, b].forEach(i => { if (i) i.type = an ? "text" : "password"; }); zeigen.textContent = an ? "Code verbergen" : "Code anzeigen"; });
@@ -617,7 +620,7 @@ function kalenderZeichnen(){
   $("kalhinweis").textContent = verbunden ? "Gemeinsamer Kalender: Alle mit Zugang können ihn lesen und ändern. Geht auch per Sprache: „Termin morgen 15 Uhr Zahnarzt“." : "Gerade keine Verbindung. Neue Termine werden später übertragen.";
 }
 addEventListener("online", verbinden);
-document.addEventListener("visibilitychange", () => { if (!document.hidden){ verbinden(); if (gesperrt) pruefen(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden){ verbinden(); if (gesperrt || abgelaufen()) pruefen(); } });
 setInterval(() => { if (Object.keys(offeneAenderungen).length) senden(); }, 15000);
 // "Setz Milch auf die Einkaufsliste", "Notiere: ...", "Neue Aufgabe: ..." erkennt die App selbst
 function listenbefehl(t){
