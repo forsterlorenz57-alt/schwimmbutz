@@ -150,3 +150,11 @@ a.hbtn{display:flex!important;align-items:center;justify-content:center;text-ali
 #schloss p{margin:0;text-align:center;font-size:15px;line-height:1.5}
 #schloss input{flex:none;width:100%}#schloss .breit{margin:0}#schloss .meldung{min-height:24px;color:#fff}
 .umschalter{margin-top:14px;min-height:44px;border:0;background:none;color:#8fb0c6;font-size:13px;text-decoration:underline;cursor:pointer;padding:0}
+
+/* Essen planen */
+.personen{display:flex;align-items:center;gap:12px;margin:0 0 10px}.personen .hbtn{width:48px;padding:0;font-size:22px}.personen b{min-width:104px;text-align:center;font-weight:500;color:#fff}
+.zutaten{margin:0 0 12px;padding-left:20px;columns:2;column-gap:20px;font-size:15px}.zutaten li{break-inside:avoid}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.chips .hbtn{letter-spacing:0;font-size:14px}.hbtn:disabled{opacity:.6}
+.rezeptneu{flex-wrap:wrap;margin-top:14px}.rezeptneu label{flex:1 0 100%}
+summary{min-height:44px;display:flex;align-items:center;color:var(--cyan);cursor:pointer;margin-top:12px}details .chips{margin-top:8px}
+#essensplan .termin b{width:86px;white-space:nowrap}

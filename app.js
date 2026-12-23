@@ -93,11 +93,13 @@ const ICON = {
   einkauf:'<path d="M3 4h2.500l2.200 11h10l2-8H6.200"/><circle cx="9" cy="19" r="1.500"/><circle cx="16.500" cy="19" r="1.500"/>',
   aufgaben:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.500 6l1.500 1.500L7.500 5M3.500 12l1.500 1.500L7.500 11M3.500 18l1.500 1.500L7.500 17"/>',
   notizen:'<path d="M5 3.500h10l4 4V20.500H5zM15 3.500v4h4M8 12h8M8 16h5"/>',
+  essen:'<path d="M7 3v7a2.500 2.500 0 0 1-5 0V3M4.500 3v18M20 21V3c-3 1-4.500 4-4.500 8.500H20"/>',
   verlauf:'<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>'
 };
 const MENUE = [
   {id:"wetter", titel:"WETTER", icon:"wetter", orange:true},
   {id:"einkauf", titel:"EINKAUF", icon:"einkauf"},
+  {id:"essen", titel:"ESSEN", icon:"essen", orange:true},
   {id:"aufgaben", titel:"AUFGABEN", icon:"aufgaben"},
   {id:"notizen", titel:"NOTIZEN", icon:"notizen"},
   {id:"verlauf", titel:"VERLAUF", icon:"verlauf"},
@@ -348,6 +350,7 @@ function oeffneMenue(id){
   if (LISTEN[id]) return zeigeListe(id);
   if (id === "verlauf") return zeigeVerlauf();
   if (id === "kalender") return zeigeKalender();
+  if (id === "essen") return zeigeEssen();
   const f = fenster(id, MENUE.find(m => m.id === id).titel), g = el("div", "gitter");
   if (id === "wetter"){
     const z = el("form", "neu"), i = el("input"), b = el("button", "hbtn", "Zeigen"), box = el("div");
@@ -468,7 +471,7 @@ async function einrichten(k){
 }
 async function senden(){
   if (sendet || !DATENBANK || gesperrt) return;
-  sendet = true;
+  sendet = true; let fehler = false;
   try {
     for (const id of Object.keys(offeneAenderungen)){
       const e = offeneAenderungen[id], ab = new AbortController(), t = setTimeout(() => ab.abort(), 10000);
@@ -482,7 +485,8 @@ async function senden(){
       if (offeneAenderungen[id] === e) delete offeneAenderungen[id];
       lager.merke("warte", offeneAenderungen); lager.merke("stand", stand);
     }
-  } catch(e){} finally { sendet = false; auffrischen(); }
+  } catch(e){ fehler = true; } finally { sendet = false; auffrischen(); }
+  if (!fehler && Object.keys(offeneAenderungen).length) return senden();
 }
 function verbinden(){
   if (!DATENBANK || gesperrt) return;
@@ -515,6 +519,7 @@ function zeigeListe(id){
 }
 function auffrischen(){
   if (offen === "kalender") return kalenderZeichnen();
+  if (offen === "essen") return essenZeichnen();
   if (!LISTEN[offen] || !$("punkte")) return;
   const box = $("punkte"), meine = alleEintraege().filter(e => e.liste === offen), alte = eigeneAlte.filter(e => e.liste === offen);
   $("listenhinweis").textContent = verbunden ? "Gemeinsame Liste: Alle mit Zugang können sie lesen und ändern." : "Gerade keine Verbindung. Neue Einträge werden später übertragen.";
@@ -877,7 +882,7 @@ async function wetterZeigen(box, ort, tag, merken){
 const merken = (f, a) => { verlauf.push({t: Date.now(), f, a}); verlauf = verlauf.slice(-40); lager.merke("verlauf", verlauf); };
 function antworte(frage, antwort, zusatz){
   const f = fenster("antwort", "SCHWIMMBUTZ"); f.append(el("p", "frage", frage), el("p", "antwort", antwort)); merken(frage, antwort);
-  if (zusatz){ const g = el("div", "gitter"); g.append(zusatz); if (kannSprechen) g.append(knopf("Vorlesen", () => sprechen(antwort, true))); f.append(g); }
+  if (zusatz){ const g = el("div", "gitter"); g.append(...[].concat(zusatz)); if (kannSprechen) g.append(knopf("Vorlesen", () => sprechen(antwort, true))); f.append(g); }
   sprechen(antwort);
 }
 function wetterbefehl(t){
@@ -891,6 +896,7 @@ function wetterbefehl(t){
 }
 async function fragen(text){
   text = text.trim().replace(/^(?:hey|hallo|hi|ok|okay)?[ ,]*schwimmbutz[ ,:!]+/i, ""); if (!text) return;
+  const plan = essensbefehl(text); if (plan) return essensAntwort(text, plan);
   const liste = listenbefehl(text); if (liste) return listenTun(text, liste);
   const lf = listenfrage(text); if (lf) return listenAntwort(text, lf);
   const termin = terminbefehl(text) || wannbefehl(text); if (termin) return terminAntwort(text, termin);
@@ -907,15 +913,195 @@ async function fragen(text){
   const z = rechnen(text); if (z != null) return antworte(text, z);
   if (/\bwitz/i.test(text)) return antworte(text, zufall("witz", WITZE), knopf("Noch einer", () => fragen(text)));
   if (/^(?:erzähl|sag|nenn).*\b(?:fakt|wissen|interessantes|lernen)/i.test(text)) return antworte(text, zufall("fakt", FAKTEN), knopf("Noch einer", () => fragen(text)));
-  if (/(?:was|etwas).*\b(?:koche|kochen|essen)\b|\brezept(?:idee|vorschlag)?\b/i.test(text) && !/\bvon\b|\bfür\b/i.test(text)) return antworte(text, zufall("essen", GERICHTE), knopf("Andere Idee", () => fragen(text)));
+  if (/(?:was|etwas).*\b(?:koche|kochen|essen)\b|\brezept(?:idee|vorschlag)?\b/i.test(text) && !/\bvon\b|\bfür\b/i.test(text)) {
+    const idee = zufall("essen", GERICHTE), name = idee.split(":")[0]; return antworte(text, idee, [knopf("Andere Idee", () => fragen(text)), ...(findeGericht(name) ? [knopf("Zutaten eintragen", () => essensAntwort(name, {gerichte: [{name}]}))] : [])]);
+  }
   if (/^(?:hallo|hi|hey|guten (?:morgen|tag|abend)|moin)[.!]?$/i.test(text)) return antworte(text, "Hallo! Was kann ich für dich tun?");
   if (/^(?:danke|vielen dank|dankeschön)[.!]?$/i.test(text)) return antworte(text, "Gern!");
   if (/^(?:hilfe|was kannst du(?: alles)?)[?.!]?$/i.test(text)) return antworte(text, HILFE);
   wissen(text);
 }
 
+/* ---------- Essen planen: aus Gerichten wird eine Einkaufsliste (Rezepte stehen in rezepte.js) ---------- */
+const GERICHT = {};                             // kleingeschriebener Name -> {name, zutaten}
+for (const [namen, zutaten] of Object.entries(REZEPTE)) namen.split("|").map(x => x.trim()).forEach((n, i, l) => { GERICHT[n.toLowerCase()] = {name: i && (l[0].toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().startsWith(l[0].toLowerCase())) ? l[0] : n, zutaten}; });
+// Eigene Rezepte liegen als Notiz "Rezept Name: Zutat, Zutat" und gelten damit für alle
+const eigeneRezepte = () => Object.fromEntries(alleEintraege().filter(e => e.liste === "notizen").map(e => e.text.match(/^Rezept (?:für )?(.+?)\s*:\s*(.+)$/i)).filter(Boolean).map(m => [m[1].toLowerCase(), {name: m[1], zutaten: m[2]}]));
+const alleGerichte = () => ({...GERICHT, ...eigeneRezepte()});
+const findeGericht = n => alleGerichte()[n.toLowerCase().trim()];
+const MEHRZAHL = {Zwiebel:"Zwiebeln",Möhre:"Möhren",Ei:"Eier",Tomate:"Tomaten",Zitrone:"Zitronen",Aubergine:"Auberginen",Brötchen:"Brötchen",Apfel:"Äpfel",Orange:"Orangen",Baguette:"Baguettes",Gurke:"Gurken",Kopfsalat:"Kopfsalate",Römersalat:"Römersalate",Fladenbrot:"Fladenbrote",Lachsfilet:"Lachsfilets",Rindersteak:"Rindersteaks",Bratwurst:"Bratwürste",Rinderroulade:"Rinderrouladen",Entenbrust:"Entenbrüste",Hähnchenschenkel:"Hähnchenschenkel",Backfischfilet:"Backfischfilets",Suppenhuhn:"Suppenhühner",Krautsalat:"Krautsalate",Weißkohl:"Weißkohl",
+  Dose:"Dosen",Packung:"Packungen",Glas:"Gläser",Tube:"Tuben",Flasche:"Flaschen",Stange:"Stangen",Scheibe:"Scheiben",Becher:"Becher",Bund:"Bund"};
+const EINZAHL = Object.fromEntries(Object.entries(MEHRZAHL).map(([a, b]) => [b, a]));
+const GEBINDE = "Dosen?|Packung(?:en)?|Glas|Gläser|Tuben?|Flaschen?|Stangen?|Scheiben?|Becher|Bund";
+function zutatLesen(x){
+  x = x.trim(); const vorrat = x[0] === "*"; if (vorrat) x = x.slice(1);
+  const m = x.match(new RegExp(`^(\\d+(?:[.,]\\d+)?)\\s*(?:(kg|g|ml|l)(?=\\s)|(${GEBINDE})(?=\\s))?\\s*(.+)$`));
+  if (!m) return {name: x, vorrat, menge: 0, einheit: ""};
+  let menge = +m[1].replace(",", "."), einheit = m[2] || (m[3] ? EINZAHL[m[3]] || m[3] : ""), name = m[4];
+  if (einheit === "kg"){ menge *= 1000; einheit = "g"; } if (einheit === "l"){ menge *= 1000; einheit = "ml"; }
+  if (!einheit) name = EINZAHL[name] || name;
+  return {name, vorrat, menge, einheit};
+}
+function zutatText(z){
+  if (!z.menge) return z.name;
+  const zahl = x => String(+x.toFixed(2)).replace(".", ",");
+  if (z.einheit === "g" || z.einheit === "ml"){
+    const s = z.menge < 100 ? 10 : 50, v = Math.ceil(z.menge/s - 1e-9)*s; return (v >= 1000 ? `${zahl(v/1000)} ${z.einheit === "g" ? "kg" : "l"}` : `${v} ${z.einheit}`) + " " + z.name;
+  }
+  const v = Math.ceil(z.menge - 1e-9);
+  return z.einheit ? `${v} ${v > 1 ? MEHRZAHL[z.einheit] || z.einheit : z.einheit} ${z.name}` : `${v} ${v > 1 ? MEHRZAHL[z.name] || z.name : z.name}`;
+}
+const schluesselZ = z => z.name.toLowerCase();
+function zutatenSumme(gerichte, personen){
+  const alle = new Map();
+  gerichte.forEach(g => (findeGericht(g.name)?.zutaten || "").split(",").map(x => x.trim()).filter(Boolean).map(zutatLesen).forEach(z => {
+    z.menge *= personen/4; const k = schluesselZ(z) + "|" + z.einheit, a = alle.get(k);
+    if (a){ a.menge += z.menge; a.vorrat = a.vorrat && z.vorrat; } else alle.set(k, z);
+  }));
+  const l = [...alle.values()];
+  return l.filter(z => z.menge || !l.some(y => y !== z && y.menge && schluesselZ(y) === schluesselZ(z)));   // "Parmesan" und "80 g Parmesan": nur einmal
+}
+// Tag aus "morgen", "am Freitag", "am 24.12."; für Gerichte zählt der heutige Wochentag als heute
+const TAGWORT = `(?:(?:am|für|den|nächsten|kommenden) )*(?:heute|morgen|übermorgen|(?:${WTAGE.join("|")}|sonnabend)|\\d{1,2}\\. ?(?:\\d{1,2}\\.?|${MONATE.join("|")}))(?:abend|mittag)?(?: (?:abend|mittag|früh))?`;
+function essensTag(x){
+  const d = new Date(); d.setHours(12, 0, 0, 0); x = x.toLowerCase(); const plus = n => { const y = new Date(d); y.setDate(y.getDate() + n); return iso(y); };
+  if (x.includes("übermorgen")) return plus(2); if (x.includes("heute")) return plus(0); if (/(^| )morgen/.test(x)) return plus(1);
+  const w = WTAGE.findIndex(t => x.replace("sonnabend", "samstag").includes(t)); if (w >= 0) return plus((w - d.getDay() + 7) % 7);
+  const m = x.match(/(\d{1,2})\. ?(\d{1,2}|[a-zäöü]+)/); if (!m) return null;
+  const M = MONATE.includes(m[2]) ? MONATE.indexOf(m[2]) : m[2] - 1; let y = new Date(d.getFullYear(), M, +m[1], 12); if (y < d) y = new Date(d.getFullYear() + 1, M, +m[1], 12);
+  return y.getMonth() === M ? iso(y) : null;
+}
+function gerichteLesen(text){
+  let t = " " + text.toLowerCase().replace(/(\d)\.(?=\s*\d|\s)/g, "$1\u0003").replace(/[.!?;:\n]+/g, " , ").replace(/\u0003/g, ".").replace(/,/g, " , ").replace(/\s+/g, " ") + " ", m, personen = null;
+  const zahl = Object.keys(ZAHL).join("|");
+  if (m = t.match(new RegExp(` (?:für|zu|mit|wir sind) (\\d{1,2}|${zahl}) ?(?:personen|person|leute|mann|portionen|erwachsene)?(?= )`)) || t.match(new RegExp(` (\\d{1,2}|${zahl}) (?:personen|leute|portionen)(?= )`)))
+    if (!/ (?:mit|zu) \S+ $/.test(m[0] + " ") || /person|leute|mann|portion/.test(m[0])){ personen = Math.max(1, Math.min(30, ZAHL[m[1]] || +m[1])); t = t.replace(m[0], " "); }
+  const marken = [], bekannt = alleGerichte(), nimm = (re, art) => { t = t.replace(re, x => { marken.push({art, wert: x.trim()}); return ` \u0001${marken.length - 1}\u0002 `; }); };
+  const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[- ]/g, "[- ]");
+  nimm(new RegExp(` ${TAGWORT}(?= )`, "g"), "tag");
+  nimm(new RegExp(` (?:${Object.keys(bekannt).sort((a, b) => b.length - a.length).map(esc).join("|")})(?= )`, "g"), "gericht");
+  const fuell = /^(?:ich|wir|möchte|möchten|will|wollen|würde|würden|gern|gerne|mag|mal|koche|kochen|gekocht|esse|essen|mache|machen|plane|planen|gibt|gibt's|es|soll|sollen|geben|zu|zum|die|der|das|den|dem|ein|eine|einen|noch|bitte|dann|danach|nächsten|nächste|tage|tagen|woche|in|und|oder|auch|als|abendessen|mittagessen|mittag|abend|gericht|gerichte|essensplan|speiseplan|folgendes|folgende|zutaten|alles|was|brauche|brauchen|brauch|für|auf|einkaufsliste|einkaufszettel|erstelle|erstell|mach|mir|uns|setz|setze|schreib|schreibe|eintragen|setzen|schreiben|packen|pack|packe|welche|kaufen|einkaufen|muss|müssen|an|am|diese|dieser|heute|kannst|du|haben|hätte|hätten|ist|sind|plan|erst|zuerst|einmal|mit|dazu)$/;
+  const liste = []; let puffer = [];
+  const leeren = () => { while (puffer.length && fuell.test(puffer[0])) puffer.shift(); while (puffer.length && fuell.test(puffer[puffer.length-1])) puffer.pop(); if (puffer.length) liste.push({art: "fremd", wert: puffer.join(" ")}); puffer = []; };
+  t.trim().split(/\s+/).forEach(w => { const k = w.match(/^\u0001(\d+)\u0002$/); if (k){ leeren(); liste.push(marken[+k[1]]); } else if (w === "," || w === "und" || w === "dann" || w === "danach") leeren(); else puffer.push(w); }); leeren();
+  const gerichte = [], ersterTag = liste.findIndex(x => x.art === "tag"), erstes = liste.findIndex(x => x.art !== "tag"), vorne = ersterTag >= 0 && ersterTag < erstes; let tag = null, ohne = [];
+  liste.forEach(x => {
+    if (x.art === "tag"){ tag = essensTag(x.wert); if (!vorne){ ohne.forEach(g => { g.datum = tag; }); ohne = []; } return; }
+    const g = x.art === "gericht" ? {name: bekannt[x.wert.replace(/-/g, "-")]?.name || Object.values(bekannt).find(y => y.name.toLowerCase().replace(/-/g, " ") === x.wert.replace(/-/g, " "))?.name || x.wert} : {name: gross(x.wert).replace(/ ([a-zäöü])(\S{3,})/g, (y, a, b) => " " + a.toUpperCase() + b), fremd: true};
+    if (vorne) g.datum = tag; else ohne.push(g); gerichte.push(g);
+  });
+  return {gerichte, personen};
+}
+function essensbefehl(text, sicher){
+  let m; const t = text.trim();
+  if (m = t.match(/^rezept (?:für )?(.+?)\s*:\s*(.+)$/i)) return {rezept: m[1], zutaten: m[2]};
+  if (!sicher){
+    if (/(?:^|\s)(?:termin|kalender|aufgabe|notiz|notiere|rezept|übersetze)|(?:gegessen|gekocht|gemacht)[.!]?$/i.test(t)) return;
+    if (m = t.match(/^was (?:gibt es|gibt's|essen wir|esse ich|kochen wir|koche ich)(?= )(.*)$/i)){
+      const d = m[1].match(new RegExp(TAGWORT, "i"))?.[0], tag = d && essensTag(d), alle = /woche|nächsten tage|demnächst/i.test(m[1]);
+      if (!/essen|koche|mittag|abend/i.test(t) || /\bneues\b/i.test(t)) return;
+      const da = geplant().filter(e => alle || e.datum === (tag || iso(new Date())));
+      return da.length || alle || tag && tag !== iso(new Date()) ? {frage: da, tag: alle ? null : tag || iso(new Date())} : undefined;
+    }
+    const nur = /^(?:was|welche zutaten|was alles) (?:brauche|brauchen|muss|müssen|benötige).* für /i.test(t);
+    if (/\?$/.test(t) && !nur && !/^kannst du/i.test(t) || /^(?:wer|wie|wo|wann|warum|was|welche)\s/i.test(t) && !nur) return;
+    if (/einkaufsliste|einkaufszettel/i.test(t) && !/zutaten|alles|für /i.test(t)) return;
+    const wunsch = /\b(?:koch\w*|essen|esse|zutaten|essensplan|speiseplan)\b|\bes gibt\b|\balles für\b|\beinkaufsliste für\b|^einkaufen für\b/i.test(t) || nur;
+    const g = gerichteLesen(t); if (!g.gerichte.length) return;
+    if (!wunsch && !(g.gerichte.some(x => !x.fremd) && g.gerichte.some(x => x.datum))) return;
+    if (!wunsch && /^(?:setze?|lösche?|hake?|wir brauchen|kaufe?)\s/i.test(t)) return;
+    if (g.gerichte.every(x => x.fremd) && !/\b(?:koch\w*|zutaten|essensplan|speiseplan)\b|(?:möchte|will|wollen|möchten).*\bessen\b/i.test(t)) return;
+    return {...g, nur};
+  }
+  const g = gerichteLesen(t); return g.gerichte.length ? g : undefined;
+}
+const geplant = () => termine().filter(e => /^Essen: /.test(e.text) && e.datum >= iso(new Date()));
+// Trägt die Zutaten ein. Gleiche Zutaten werden zusammengezählt, vorhandene Einträge ergänzt. Gibt zurück, was sich geändert hat.
+function zutatenEintragen(zutaten){
+  const aenderungen = [], schon = []; let i = 0;
+  zutaten.forEach(z => {
+    const da = alleEintraege().filter(e => e.liste === "einkauf" && !e.ok).map(e => ({e, z: zutatLesen(e.text)})).filter(x => schluesselZ(x.z) === schluesselZ(z));
+    const gleich = da.find(x => x.z.einheit === z.einheit && x.z.menge && z.menge);
+    if (gleich){
+      const {id, ...alt} = gleich.e, neu = {...alt, text: zutatText({...z, menge: gleich.z.menge + z.menge})}; aenderungen.push({id, alt, neu}); aendern(id, neu);
+    } else if (da.length && (!z.menge || da.some(x => !x.z.menge))) schon.push(z.name);
+    else { const id = neueId(), neu = {liste: "einkauf", text: zutatText(z).slice(0, TEXTLAENGE), ok: false, zeit: Date.now() + i++}; aenderungen.push({id, alt: null, neu}); aendern(id, neu); }
+  });
+  return {aenderungen, schon};
+}
+function zuruecknehmen(l){ l.forEach(c => { const e = alleEintraege().find(x => x.id === c.id); if (e && e.text === c.neu.text && !e.ok) aendern(c.id, c.alt); }); }
+function essensAntwort(frage, p){
+  if (p.rezept){ rezeptMerken(p.rezept, p.zutaten); return antworte(frage, `Rezept für ${p.rezept} gemerkt. Es steht bei den Notizen.`, knopf("Zutaten eintragen", () => essensAntwort(p.rezept, {gerichte: [{name: p.rezept}]}))); }
+  if (p.frage) return antworte(frage, p.frage.length ? p.frage.map(e => `${gross(tagname(e.datum))}: ${e.text.replace(/^Essen: /, "")}.`).join("\n") : `${p.tag ? gross(tagname(p.tag)) + ": " : ""}Es ist noch kein Essen geplant.`, knopf("Essen planen", zeigeEssen));
+  const bekannt = p.gerichte.filter(g => findeGericht(g.name)), fremd = p.gerichte.filter(g => !findeGericht(g.name));
+  let personen = p.personen || lager.lies("personen", 2), stand1 = null; const kalender = [];
+  if (p.personen) lager.merke("personen", personen);
+  const f = fenster("antwort", "ESSEN"), kopf = el("p", "antwort"), leiste = el("div", "personen"), box = el("div"), g = el("div", "gitter"), zahl = el("b");
+  f.append(el("p", "frage", frage), kopf);
+  if (bekannt.length){
+    const setze = n => { personen = Math.max(1, Math.min(30, n)); lager.merke("personen", personen); if (stand1) zuruecknehmen(stand1.aenderungen); if (!p.nur || stand1) eintragenJetzt(); zeichnen(); };
+    const minus = knopf("−", () => setze(personen - 1)), mehr = knopf("+", () => setze(personen + 1)); minus.setAttribute("aria-label", "Eine Person weniger"); mehr.setAttribute("aria-label", "Eine Person mehr");
+    leiste.append(minus, zahl, mehr); f.append(leiste, box, g);
+  }
+  const eintragenJetzt = () => { stand1 = zutatenEintragen(zutatenSumme(bekannt, personen).filter(z => !z.vorrat)); };
+  const zeichnen = () => {
+    if (!bekannt.length) return;
+    const alle = zutatenSumme(bekannt, personen); zahl.textContent = `${personen} ${personen === 1 ? "Person" : "Personen"}`; box.textContent = "";
+    const ul = el("ul", "zutaten"); alle.filter(z => !z.vorrat).forEach(z => ul.append(el("li", "", zutatText(z)))); box.append(ul);
+    if (stand1?.schon.length) box.append(el("p", "leise", `Stand schon auf der Liste: ${stand1.schon.join(", ")}.`));
+    const vor = alle.filter(z => z.vorrat); if (vor.length){
+      box.append(el("p", "leise", "Hast du das noch da? Antippen, wenn es fehlt:")); const v = el("div", "chips");
+      vor.forEach(z => { const b = knopf(z.name, () => { zutatenEintragen([{...z, menge: 0}]); b.disabled = true; b.textContent = z.name + " ✓"; }); v.append(b); }); box.append(v);
+    }
+  };
+  if (bekannt.length && !p.nur){
+    eintragenJetzt();
+    bekannt.concat(fremd).filter(x => x.datum).forEach(x => {
+      const text = "Essen: " + x.name; if (termine().some(e => e.datum === x.datum && e.text === text)) return;
+      const id = neueId(), neu = {liste: "kalender", text, ok: false, zeit: Date.now(), datum: x.datum}; kalender.push({id, alt: null, neu}); aendern(id, neu);
+    });
+  }
+  const liste = l => l.map(x => x.name + (x.datum ? ` (${tagname(x.datum).split(",")[0]})` : "")).join(", ");
+  let satz = "";
+  if (bekannt.length) satz = p.nur ? `Für ${liste(bekannt)} brauchst du für ${personen === 1 ? "eine Person" : personen + " Personen"}:` : `Die Zutaten für ${liste(bekannt)} stehen jetzt auf der Einkaufsliste, gerechnet für ${personen === 1 ? "eine Person" : personen + " Personen"}.`;
+  if (fremd.length) satz += `${satz ? "\n" : ""}Für ${liste(fremd)} kenne ich die Zutaten noch nicht. Du kannst sie unten eintragen.`;
+  kopf.textContent = satz; zeichnen();
+  if (bekannt.length){
+    if (p.nur){ const b = knopf("Auf die Einkaufsliste", () => { eintragenJetzt(); zeichnen(); b.disabled = true; b.textContent = "Eingetragen ✓"; }); g.append(b); }
+    else { const b = knopf("Rückgängig", () => { zuruecknehmen(stand1.aenderungen); zuruecknehmen(kalender); leiste.remove(); box.remove(); b.remove(); kopf.textContent = "Alles wieder zurückgenommen."; }); g.append(b); }
+    g.append(knopf("Einkauf öffnen", () => zeigeListe("einkauf")));
+  }
+  fremd.forEach(x => {
+    const z = el("form", "neu rezeptneu"), i = el("input"), b = el("button", "hbtn", "Merken"), s = verweis(`Rezept für ${x.name} suchen`, "https://duckduckgo.com/?kl=de-de&q=" + encodeURIComponent("Rezept " + x.name + " Zutaten 4 Personen"));
+    i.placeholder = "500 g Mehl, 3 Eier, Milch"; i.setAttribute("aria-label", `Zutaten für ${x.name}`); i.maxLength = 250; z.append(el("label", "leise", `Zutaten für ${x.name}, 4 Personen, mit Komma getrennt:`), i, b); f.append(z, s);
+    z.onsubmit = e => { e.preventDefault(); const t = i.value.trim(); if (!t) return i.focus(); rezeptMerken(x.name, t); essensAntwort(x.name, {gerichte: [x], personen}); };
+  });
+  const alleZ = bekannt.length ? zutatenSumme(bekannt, personen).filter(z => !z.vorrat).map(zutatText).join(", ") : "";
+  merken(frage, satz + (alleZ ? "\n" + alleZ : "")); sprechen(p.nur ? satz + "\n" + alleZ : satz);
+}
+function rezeptMerken(name, zutaten){
+  const alt = alleEintraege().find(e => e.liste === "notizen" && e.text.toLowerCase().startsWith(`rezept ${name.toLowerCase()}:`));
+  aendern(alt ? alt.id : neueId(), {liste: "notizen", text: `Rezept ${name}: ${zutaten}`.slice(0, TEXTLAENGE), ok: false, zeit: Date.now()});
+}
+function zeigeEssen(){
+  const f = fenster("essen", "ESSEN"), z = el("form", "neu"), i = el("input"), b = el("button", "hbtn", "Planen"), plan = el("div"), alle = el("details"), ch = el("div", "chips");
+  i.id = "gericht"; i.placeholder = "morgen Lasagne, Freitag Chili"; i.setAttribute("aria-label", "Was möchtest du kochen?"); plan.id = "essensplan";
+  z.append(i, b); f.append(el("p", "leise", "Was möchtest du kochen? Die Zutaten kommen auf die Einkaufsliste."), z, plan, alle);
+  const namen = [...new Set([...Object.values(eigeneRezepte()).map(x => x.name), ...Object.keys(REZEPTE).map(x => x.split("|")[0].trim())])].sort((a, c) => a.localeCompare(c, "de"));
+  alle.append(el("summary", "", `Gerichte, die ich kenne (${namen.length})`), ch);
+  namen.forEach(n => ch.append(knopf(n, () => { i.value += (i.value.trim() ? ", " : "") + n; $("inhalt").scrollTop = 0; })));
+  z.onsubmit = e => { e.preventDefault(); const t = i.value.trim(); if (!t) return i.focus(); i.blur(); const p = essensbefehl(t, true); if (p) essensAntwort(t, p); };
+  essenZeichnen();
+}
+function essenZeichnen(){
+  const box = $("essensplan"); if (!box) return; box.textContent = "";
+  const l = geplant(); box.append(el("h3", "", "Geplant")); if (!l.length) box.append(el("p", "leise", "Noch nichts geplant."));
+  l.forEach(e => { const p = el("div", "punkt termin"), w = el("button", "", "×"), n = e.text.replace(/^Essen: /, ""); w.type = "button"; w.setAttribute("aria-label", "Löschen: " + n); w.onclick = () => aendern(e.id, null);
+    p.append(el("b", "", vonIso(e.datum).toLocaleDateString("de-DE", {weekday:"short", day:"2-digit", month:"2-digit"})), el("span", "", n), w); box.append(p); });
+}
+
 /* ---------- Antworten ohne Konto ---------- */
-const HILFE = "Das kannst du zum Beispiel sagen:\nSetz Milch und Eier auf die Einkaufsliste.\nWas steht auf der Einkaufsliste?\nHake Milch ab.\nTermin morgen 15 Uhr Zahnarzt.\nWas steht heute an?\nWie wird das Wetter morgen?\nÜbersetze ins Englische: Guten Morgen.\nWer war Marie Curie?\nWas ist 15 mal 7?";
+const HILFE = "Das kannst du zum Beispiel sagen:\nSetz Milch und Eier auf die Einkaufsliste.\nWas steht auf der Einkaufsliste?\nHake Milch ab.\nIch möchte morgen Lasagne und Freitag Chili kochen.\nTermin morgen 15 Uhr Zahnarzt.\nWas steht heute an?\nWie wird das Wetter morgen?\nÜbersetze ins Englische: Guten Morgen.\nWer war Marie Curie?\nWas ist 15 mal 7?";
 const WITZE = ["Was ist orange und läuft durch den Wald? Eine Wanderine.","Was macht ein Pirat am Computer? Er drückt die Enter-Taste.","Was ist grün und steht vor der Tür? Ein Klopfsalat.","Treffen sich zwei Magneten. Sagt der eine: Was soll ich heute bloß anziehen?","Was liegt am Strand und spricht undeutlich? Eine Nuschel.","Warum können Geister so schlecht lügen? Weil man durch sie hindurchsieht.","Wie nennt man einen Bumerang, der nicht zurückkommt? Stock.","Was sagt ein großer Stift zum kleinen Stift? Wachs mal, Stift.","Was ist braun, klebrig und läuft durch die Wüste? Ein Karamel.","Geht ein Cowboy zum Friseur. Kommt er wieder raus, ist sein Pony weg.","Was ist weiß und stört beim Essen? Eine Lawine.","Was macht eine Wolke, wenn es juckt? Sie sucht einen Wolkenkratzer."];
 const FAKTEN = ["Kraken haben drei Herzen und blaues Blut. Zwei Herzen versorgen die Kiemen, eins den restlichen Körper.","Honig verdirbt bei guter Lagerung praktisch nicht, weil er so wenig Wasser enthält, dass Bakterien darin nicht wachsen.","Ein Tag auf der Venus dauert länger als ein Jahr auf der Venus: 243 Erdtage für eine Drehung, 225 für eine Runde um die Sonne.","Botanisch gesehen sind Bananen Beeren, Erdbeeren aber nicht.","Der Eiffelturm wird im Sommer einige Zentimeter höher, weil sich das Metall bei Wärme ausdehnt.","Wombats machen würfelförmigen Kot. So rollt er nicht weg, wenn sie ihr Revier markieren.","Am Kölner Dom wurde mit langer Pause gut 600 Jahre gebaut, von 1248 bis 1880.","Das Licht der Sonne braucht gut acht Minuten bis zur Erde.","Das Herz eines Blauwals wiegt etwa so viel wie ein kleines Klavier, rund 180 Kilogramm.","Giraffen haben genauso viele Halswirbel wie Menschen, nämlich sieben.","Seepferdchen werden vom Männchen ausgetragen.","Schall ist im Wasser mehr als viermal so schnell wie in der Luft."];
 const GERICHTE = ["Nudeln mit Tomaten und Feta:\nNudeln kochen. Kirschtomaten mit Knoblauch in Öl anbraten, bis sie platzen. Feta hineinbröseln, Nudeln unterheben, mit Pfeffer abschmecken.","Kartoffelpfanne mit Spiegelei:\nGekochte Kartoffeln in Scheiben mit Zwiebeln knusprig braten, salzen. Spiegeleier braten und darauflegen.","Gebratener Reis:\nGekochten Reis vom Vortag mit Gemüse kräftig anbraten. Verquirltes Ei dazugeben, stocken lassen, mit Sojasoße würzen.","Linsensuppe:\nZwiebel, Möhre und Kartoffel würfeln, anbraten. Rote Linsen und Brühe dazu, 20 Minuten kochen. Mit einem Spritzer Essig abschmecken.","Wraps:\nFladen kurz erwärmen, mit Frischkäse bestreichen, mit Salat, Paprika, Mais und Käse füllen und einrollen.","Ofengemüse mit Kräuterquark:\nKartoffeln, Möhren und Paprika klein schneiden, mit Öl und Salz mischen, 35 Minuten bei 200 Grad backen. Dazu Quark mit Kräutern und Salz.","Pfannkuchen:\n250 g Mehl, 500 ml Milch, 3 Eier und eine Prise Salz verrühren, 10 Minuten ruhen lassen, dünn in der Pfanne ausbacken. Herzhaft oder süß füllen.","Chili sin Carne:\nZwiebel, Knoblauch und Paprika anbraten. Kidneybohnen, Mais und stückige Tomaten dazu, mit Chili und Kreuzkümmel 20 Minuten köcheln.","Spinat-Gnocchi:\nGnocchi in Butter goldbraun braten. Rahmspinat erwärmen, mit Muskat würzen, Gnocchi unterheben, Käse darüber.","Flammkuchen:\nFertigen Teig mit Schmand bestreichen, Zwiebelringe und Speck oder Lauch darauf, 12 Minuten bei 220 Grad backen."];
