@@ -3,9 +3,10 @@
 const $ = id => document.getElementById(id);
 const MOBIL = () => innerWidth <= 1200, IOS = /iPhone|iPad|iPod/.test(navigator.userAgent),
   ALS_APP = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const DEMO = new URLSearchParams(location.search).has("demo"), ABLAGE = DEMO ? "demo_" : "sb_";   // ?demo = leere Vorführung ohne Datenbank
 const lager = {
-  lies(k, sonst){ try { return JSON.parse(localStorage.getItem("sb_" + k)) ?? sonst; } catch(e){ return sonst; } },
-  merke(k, v){ try { localStorage.setItem("sb_" + k, JSON.stringify(v)); } catch(e){} }
+  lies(k, sonst){ try { return JSON.parse(localStorage.getItem(ABLAGE + k)) ?? sonst; } catch(e){ return sonst; } },
+  merke(k, v){ try { localStorage.setItem(ABLAGE + k, JSON.stringify(v)); } catch(e){} }
 };
 const el = (art, klasse, text) => { const e = document.createElement(art); if (klasse) e.className = klasse; if (text != null) e.textContent = text; return e; };
 const knopf = (text, tun) => { const b = el("button", "hbtn", text); b.type = "button"; b.onclick = tun; return b; };
@@ -348,7 +349,6 @@ function oeffneMenue(id){
   if (id === "verlauf") return zeigeVerlauf();
   if (id === "kalender") return zeigeKalender();
   const f = fenster(id, MENUE.find(m => m.id === id).titel), g = el("div", "gitter");
-  const frage = (text, was) => g.append(knopf(text, () => anClaude(was)));
   if (id === "wetter"){
     const z = el("form", "neu"), i = el("input"), b = el("button", "hbtn", "Zeigen"), box = el("div");
     i.value = lager.lies("ort", "Köln"); i.id = "ort"; i.setAttribute("aria-label", "Ort"); i.enterKeyHint = "search";
@@ -357,12 +357,10 @@ function oeffneMenue(id){
     wetterZeigen(box, i.value, 0); return;
   } else if (id === "sprache"){
     f.append(el("p", "leise", "Sprache wählen, dann den Text unten eintippen."));
-    ["Englisch","Türkisch","Spanisch","Französisch","Italienisch","Deutsch"].forEach(s => g.append(knopf(s, () => { schliessen(); tippen(`Übersetze ins ${s === "Deutsch" ? "Deutsche" : s + "e"}: `); })));
+    ["Englisch","Türkisch","Spanisch","Französisch","Italienisch","Polnisch","Russisch","Deutsch"].forEach(s => g.append(knopf(s, () => { schliessen(); tippen(`Übersetze ins ${s}e: `); })));
   } else {
     g.append(knopf("Eigene Frage", () => { schliessen(); tippen(); }));
-    frage("Witz erzählen", "Erzähl mir einen guten, kurzen Witz.");
-    frage("Etwas lernen", "Erzähl mir einen überraschenden, wahren Fakt und erkläre ihn kurz.");
-    frage("Was koche ich?", "Schlag mir ein einfaches Abendessen mit wenigen Zutaten vor, mit kurzer Anleitung.");
+    [["Witz erzählen","Erzähl mir einen Witz"],["Etwas lernen","Erzähl mir einen Fakt"],["Was koche ich?","Was koche ich heute?"]].forEach(([a, b]) => g.append(knopf(a, () => fragen(b))));
   }
   f.append(g);
 }
@@ -377,7 +375,7 @@ function zeigeVerlauf(){
 }
 
 /* ---------- Listen (gemeinsam: jeder mit dem Link sieht und bearbeitet dieselben Einträge) ---------- */
-const DATENBANK = "https://schwimmbutz-default-rtdb.europe-west1.firebasedatabase.app";                          // Adresse der Firebase-Datenbank, ohne Schrägstrich am Ende
+const DATENBANK = DEMO ? "" : "https://schwimmbutz-default-rtdb.europe-west1.firebasedatabase.app";                          // Adresse der Firebase-Datenbank, ohne Schrägstrich am Ende
 const TEXTLAENGE = 300;
 let stand = lager.lies("stand", {});           // letzter bekannter Stand vom Server: {id: eintrag}
 let offeneAenderungen = lager.lies("warte", {}); // noch nicht übertragen: {id: eintrag oder null = gelöscht}
@@ -622,12 +620,31 @@ function kalenderZeichnen(){
 addEventListener("online", verbinden);
 document.addEventListener("visibilitychange", () => { if (!document.hidden){ verbinden(); if (gesperrt || abgelaufen()) pruefen(); } });
 setInterval(() => { if (Object.keys(offeneAenderungen).length) senden(); }, 15000);
-// "Setz Milch auf die Einkaufsliste", "Notiere: ...", "Neue Aufgabe: ..." erkennt die App selbst
-function listenbefehl(t){
-  let m = t.match(/^(?:bitte\s+)?(?:setze?|schreibe?|pack|packe|tu|füge?)\s+(.+?)\s+(?:auf|in|zu|zur)\s+(?:die\s+|der\s+|meine\s+|meiner\s+)?(einkaufsliste|aufgabenliste|aufgaben|to-?do-?liste|notizen)(?:\s+hinzu)?[.!]?$/i);
-  if (m) return [/einkauf/i.test(m[2]) ? "einkauf" : /notiz/i.test(m[2]) ? "notizen" : "aufgaben", m[1]];
-  m = t.match(/^(?:notiere|notiz)\s*[:,]?\s+(.+)$/i); if (m) return ["notizen", m[1]];
-  m = t.match(/^(?:neue\s+)?aufgabe\s*[:,]\s*(.+)$/i); if (m) return ["aufgaben", m[1]];
+// "Setz Milch auf die Einkaufsliste", "Wir brauchen Eier und Brot", "Lösche Milch von der Einkaufsliste", "Hake Milch ab"
+const LISTENWORT = "(einkaufsliste|einkaufszettel|aufgabenliste|aufgaben|to-?do-?liste|notizliste|notizen)";
+const welcheListe = w => /einkauf/i.test(w) ? "einkauf" : /notiz/i.test(w) ? "notizen" : "aufgaben";
+const einzeln = (liste, x) => liste === "einkauf" ? x.split(/\s*,\s*(?:und\s+)?|\s+und\s+/i).map(y => y.trim()).filter(Boolean) : [x.trim()];
+function listenbefehl(text){
+  const t = text.replace(/[.!]+$/, "").replace(/^(?:(?:bitte|kannst du|könntest du|du)\s+)+/i, "").trim(); let m;
+  if (/\?$/.test(t) && !/^(kannst|könntest) du/i.test(text) || /^(?:was|wer|wie|wo|wann|warum|welche\S*|steht|stehen|ist|sind|haben?|gibt|lies|zeige?|nenne?)\s/i.test(t)) return;
+  const auf = `(?:auf|in|an|zu|zur|unter)\\s+(?:(?:die|den|der|meine|meiner|meinen|unsere|unserer|unseren)\\s+)?${LISTENWORT}`;
+  if (m = t.match(new RegExp(`^(?:lösche?|entferne?|streiche?|nimm|nehme?)\\s+(.+?)\\s+(?:von|aus|in|auf|bei)\\s+(?:(?:der|den|dem|meiner|meinen|unserer|unseren)\\s+)?${LISTENWORT}(?:\\s+(?:runter|raus|weg|löschen))?$`, "i"))) return {art: "weg", liste: welcheListe(m[2]), was: m[1]};
+  if (m = t.match(/^(?:hake?|streiche?)\s+(.+?)\s+ab$/i) || t.match(/^(.+?)\s+(?:ist|sind|habe ich|haben wir)\s+(?:schon\s+)?(?:erledigt|gekauft|eingekauft|abgehakt)$/i)) return {art: "ab", was: m[1]};
+  if (m = t.match(new RegExp(`^(?:setze?|schreibe?|packe?|tue?|füge?|mache?|notiere?)?\\s*(.+?)\\s+${auf}(?:\\s+(?:hinzu|setzen|schreiben|packen|tun|hinzufügen|eintragen|ein|drauf))?\\??$`, "i"))) return {art: "neu", liste: welcheListe(m[2]), was: einzeln(welcheListe(m[2]), m[1].replace(/^(?:mir|uns|noch|bitte)\s+/i, ""))};
+  if (m = t.match(/^(?:notiere|notiz|merke? dir)\s*[:,]?\s+(.+)$/i)) return {art: "neu", liste: "notizen", was: [m[1]]};
+  if (m = t.match(/^(?:neue\s+)?aufgabe\s*[:,]?\s+(.+)$/i)) return {art: "neu", liste: "aufgaben", was: [m[1]]};
+  if (m = t.match(/^(?:wir brauchen(?: noch)?|ich brauche noch|kaufe?|einkaufen\s*:)\s+(.+)$/i)) return {art: "neu", liste: "einkauf", was: einzeln("einkauf", m[1])};
+}
+function listenTun(frage, b){
+  const name = {einkauf: "Einkauf", aufgaben: "Aufgaben", notizen: "Notizen"}, auf = l => knopf(`${name[l]} öffnen`, () => zeigeListe(l));
+  if (b.art === "neu"){ b.was.forEach((x, i) => aendern(neueId(), {liste: b.liste, text: x.slice(0, TEXTLAENGE), ok: false, zeit: Date.now() + i})); return antworte(frage, `${b.was.join(", ")} ${b.was.length > 1 ? "stehen" : "steht"} jetzt unter ${name[b.liste]}.`, auf(b.liste)); }
+  const w = b.was.toLowerCase().replace(/^(?:die|der|das|den|ein|eine|einen)\s+/, ""), alle = alleEintraege().filter(e => b.liste ? e.liste === b.liste : (e.liste === "einkauf" || e.liste === "aufgaben") && !e.ok);
+  let l = alle.filter(e => e.text.toLowerCase() === w); if (!l.length) l = alle.filter(e => e.text.toLowerCase().includes(w));
+  if (!l.length) return antworte(frage, `„${b.was}“ finde ich nicht.`);
+  if (l.length > 1) return antworte(frage, `Das passt auf mehrere Einträge: ${l.map(e => e.text).join(", ")}. Sag bitte genau, welchen du meinst.`, auf(l[0].liste));
+  const {id, ...e} = l[0], zurueck = knopf("Rückgängig", () => { aendern(id, e); antworte("Rückgängig", `${e.text} steht wieder unter ${name[e.liste]}.`); });
+  aendern(id, b.art === "weg" ? null : {...e, ok: true});
+  antworte(frage, b.art === "weg" ? `${e.text} ist gelöscht.` : `${e.text} ist abgehakt.`, zurueck);
 }
 
 /* ---------- Termine aus gesprochenen oder getippten Sätzen ---------- */
@@ -732,7 +749,7 @@ function tagname(t){
   return (t === iso(h) ? "heute, " : t === iso(m) ? "morgen, " : "") + vonIso(t).toLocaleDateString("de-DE", {weekday:"long", day:"numeric", month:"long", ...(t.slice(0,4) !== iso(h).slice(0,4) && {year:"numeric"})});
 }
 const gross = x => x[0].toUpperCase() + x.slice(1);
-const aktuell = async () => { for (let i = 0; i < 25 && !verbunden && navigator.onLine !== false; i++) await new Promise(f => setTimeout(f, 100)); return verbunden ? "" : "\nGerade keine Verbindung, das ist der letzte bekannte Stand."; };
+const aktuell = async () => { for (let i = 0; i < 25 && !verbunden && DATENBANK && navigator.onLine !== false; i++) await new Promise(f => setTimeout(f, 100)); return verbunden || !DATENBANK ? "" : "\nGerade keine Verbindung, das ist der letzte bekannte Stand."; };
 async function terminAntwort(frage, b){
   let a;
   if (b.fehler) a = b.fehler;
@@ -798,13 +815,13 @@ function stimmeZeigen(){ $("stimme").hidden = !kannSprechen; $("stimme").textCon
 stimmeZeigen();
 $("stimme").onclick = () => { vorlesen = !vorlesen; lager.merke("stimme_an", vorlesen); stimmeZeigen(); speechSynthesis.cancel(); if (vorlesen) sprechen("Stimme ist an."); };
 let saetze = [];                               // Verweis behalten, sonst bricht manches Handy mitten im Satz ab
-function sprechen(text, immer){
+function sprechen(text, immer, sprache = "de"){
   if (!kannSprechen || !(vorlesen || immer)) return;
   speechSynthesis.cancel();
-  const d = speechSynthesis.getVoices().filter(v => v.lang.replace("_", "-").startsWith("de")), stimme = d.find(v => v.lang === "de-DE" && v.default) || d.find(v => v.lang.replace("_", "-") === "de-DE") || d[0];
+  const d = speechSynthesis.getVoices().filter(v => v.lang.startsWith(sprache)), stimme = d.find(v => v.default) || d.find(v => /^de[-_]DE/.test(v.lang)) || d[0];
   // Zeile für Zeile sprechen: mit Pausen dazwischen und ohne Abbruch bei langen Listen
   const teile = text.replace(/[„“()]/g, " ").replace(/(\d\d):00 Uhr/g, (x, h) => +h + " Uhr").replace(/(\d\d):(\d\d) Uhr/g, (x, h, m) => `${+h} Uhr ${+m}`).split("\n").map(x => x.trim()).filter(Boolean);
-  const meine = saetze = teile.map(x => { const s = new SpeechSynthesisUtterance(x); s.lang = "de-DE"; if (stimme) s.voice = stimme; return s; });
+  const meine = saetze = teile.map(x => { const s = new SpeechSynthesisUtterance(x); s.lang = stimme?.lang || (sprache === "de" ? "de-DE" : sprache); if (stimme) s.voice = stimme; return s; });
   const ende = () => { if (saetze === meine && zustand === "spricht") setZustand("bereit"); };
   meine.forEach((s, i) => { s.onstart = () => { if (saetze === meine) setZustand("spricht"); }; s.onerror = ende; if (i === meine.length - 1) s.onend = ende; speechSynthesis.speak(s); });
 }
@@ -873,9 +890,8 @@ function wetterbefehl(t){
   return {ort: ort ? ort[1].trim() : lager.lies("ort", "Köln"), tag};
 }
 async function fragen(text){
-  text = text.trim(); if (!text) return;
-  const liste = listenbefehl(text);
-  if (liste){ eintragen(...liste); return antworte(text, `„${liste[1]}“ steht jetzt unter ${({einkauf:"Einkauf",aufgaben:"Aufgaben",notizen:"Notizen"})[liste[0]]}.`); }
+  text = text.trim().replace(/^(?:hey|hallo|hi|ok|okay)?[ ,]*schwimmbutz[ ,:!]+/i, ""); if (!text) return;
+  const liste = listenbefehl(text); if (liste) return listenTun(text, liste);
   const lf = listenfrage(text); if (lf) return listenAntwort(text, lf);
   const termin = terminbefehl(text) || wannbefehl(text); if (termin) return terminAntwort(text, termin);
   if (/^(wie\s?viel uhr|wie spät)/i.test(text)) return antworte(text, `Es ist ${new Date().toLocaleTimeString("de-DE", {hour:"2-digit",minute:"2-digit"})} Uhr.`);
@@ -885,14 +901,82 @@ async function fragen(text){
     const f = fenster("antwort", "WETTER"), box = el("div"); f.append(el("p", "frage", text), box);
     const satz = await wetterZeigen(box, w.ort, w.tag); if (satz){ merken(text, satz); sprechen(satz); } return;
   }
-  anClaude(text);
+  const m = text.match(/^(?:öffne|zeige?|gehe? zu[mr]?)\s+(?:mir\s+)?(?:den|die|das|dem|der)?\s*(kalender|einkauf|aufgaben|notizen|wetter|verlauf)[.!]?$/i);
+  if (m) return oeffneMenue(m[1].toLowerCase());
+  const u = uebersetzbefehl(text); if (u) return uebersetzen(text, u);
+  const z = rechnen(text); if (z != null) return antworte(text, z);
+  if (/\bwitz/i.test(text)) return antworte(text, zufall("witz", WITZE), knopf("Noch einer", () => fragen(text)));
+  if (/^(?:erzähl|sag|nenn).*\b(?:fakt|wissen|interessantes|lernen)/i.test(text)) return antworte(text, zufall("fakt", FAKTEN), knopf("Noch einer", () => fragen(text)));
+  if (/(?:was|etwas).*\b(?:koche|kochen|essen)\b|\brezept(?:idee|vorschlag)?\b/i.test(text) && !/\bvon\b|\bfür\b/i.test(text)) return antworte(text, zufall("essen", GERICHTE), knopf("Andere Idee", () => fragen(text)));
+  if (/^(?:hallo|hi|hey|guten (?:morgen|tag|abend)|moin)[.!]?$/i.test(text)) return antworte(text, "Hallo! Was kann ich für dich tun?");
+  if (/^(?:danke|vielen dank|dankeschön)[.!]?$/i.test(text)) return antworte(text, "Gern!");
+  if (/^(?:hilfe|was kannst du(?: alles)?)[?.!]?$/i.test(text)) return antworte(text, HILFE);
+  wissen(text);
 }
-// Alles andere beantwortet Claude in der Claude-App (über dein normales Abo, ohne Zusatzkosten)
-function anClaude(text){
-  const f = fenster("antwort", "CLAUDE FRAGEN"), a = el("a", "hbtn breit", "In Claude öffnen"), h = el("p", "leise", "");
-  a.href = "https://claude.ai/new?q=" + encodeURIComponent(text); a.target = "_blank"; a.rel = "noopener";
-  a.onclick = () => { merken(text, "An Claude weitergegeben."); navigator.clipboard?.writeText(text).then(() => { h.textContent = "Die Frage ist auch kopiert. Ist das Feld in Claude leer, füge sie dort einfach ein."; }, () => {}); };
-  f.append(el("p", "antwort", text), a, h);
+
+/* ---------- Antworten ohne Konto ---------- */
+const HILFE = "Das kannst du zum Beispiel sagen:\nSetz Milch und Eier auf die Einkaufsliste.\nWas steht auf der Einkaufsliste?\nHake Milch ab.\nTermin morgen 15 Uhr Zahnarzt.\nWas steht heute an?\nWie wird das Wetter morgen?\nÜbersetze ins Englische: Guten Morgen.\nWer war Marie Curie?\nWas ist 15 mal 7?";
+const WITZE = ["Was ist orange und läuft durch den Wald? Eine Wanderine.","Was macht ein Pirat am Computer? Er drückt die Enter-Taste.","Was ist grün und steht vor der Tür? Ein Klopfsalat.","Treffen sich zwei Magneten. Sagt der eine: Was soll ich heute bloß anziehen?","Was liegt am Strand und spricht undeutlich? Eine Nuschel.","Warum können Geister so schlecht lügen? Weil man durch sie hindurchsieht.","Wie nennt man einen Bumerang, der nicht zurückkommt? Stock.","Was sagt ein großer Stift zum kleinen Stift? Wachs mal, Stift.","Was ist braun, klebrig und läuft durch die Wüste? Ein Karamel.","Geht ein Cowboy zum Friseur. Kommt er wieder raus, ist sein Pony weg.","Was ist weiß und stört beim Essen? Eine Lawine.","Was macht eine Wolke, wenn es juckt? Sie sucht einen Wolkenkratzer."];
+const FAKTEN = ["Kraken haben drei Herzen und blaues Blut. Zwei Herzen versorgen die Kiemen, eins den restlichen Körper.","Honig verdirbt bei guter Lagerung praktisch nicht, weil er so wenig Wasser enthält, dass Bakterien darin nicht wachsen.","Ein Tag auf der Venus dauert länger als ein Jahr auf der Venus: 243 Erdtage für eine Drehung, 225 für eine Runde um die Sonne.","Botanisch gesehen sind Bananen Beeren, Erdbeeren aber nicht.","Der Eiffelturm wird im Sommer einige Zentimeter höher, weil sich das Metall bei Wärme ausdehnt.","Wombats machen würfelförmigen Kot. So rollt er nicht weg, wenn sie ihr Revier markieren.","Am Kölner Dom wurde mit langer Pause gut 600 Jahre gebaut, von 1248 bis 1880.","Das Licht der Sonne braucht gut acht Minuten bis zur Erde.","Das Herz eines Blauwals wiegt etwa so viel wie ein kleines Klavier, rund 180 Kilogramm.","Giraffen haben genauso viele Halswirbel wie Menschen, nämlich sieben.","Seepferdchen werden vom Männchen ausgetragen.","Schall ist im Wasser mehr als viermal so schnell wie in der Luft."];
+const GERICHTE = ["Nudeln mit Tomaten und Feta:\nNudeln kochen. Kirschtomaten mit Knoblauch in Öl anbraten, bis sie platzen. Feta hineinbröseln, Nudeln unterheben, mit Pfeffer abschmecken.","Kartoffelpfanne mit Spiegelei:\nGekochte Kartoffeln in Scheiben mit Zwiebeln knusprig braten, salzen. Spiegeleier braten und darauflegen.","Gebratener Reis:\nGekochten Reis vom Vortag mit Gemüse kräftig anbraten. Verquirltes Ei dazugeben, stocken lassen, mit Sojasoße würzen.","Linsensuppe:\nZwiebel, Möhre und Kartoffel würfeln, anbraten. Rote Linsen und Brühe dazu, 20 Minuten kochen. Mit einem Spritzer Essig abschmecken.","Wraps:\nFladen kurz erwärmen, mit Frischkäse bestreichen, mit Salat, Paprika, Mais und Käse füllen und einrollen.","Ofengemüse mit Kräuterquark:\nKartoffeln, Möhren und Paprika klein schneiden, mit Öl und Salz mischen, 35 Minuten bei 200 Grad backen. Dazu Quark mit Kräutern und Salz.","Pfannkuchen:\n250 g Mehl, 500 ml Milch, 3 Eier und eine Prise Salz verrühren, 10 Minuten ruhen lassen, dünn in der Pfanne ausbacken. Herzhaft oder süß füllen.","Chili sin Carne:\nZwiebel, Knoblauch und Paprika anbraten. Kidneybohnen, Mais und stückige Tomaten dazu, mit Chili und Kreuzkümmel 20 Minuten köcheln.","Spinat-Gnocchi:\nGnocchi in Butter goldbraun braten. Rahmspinat erwärmen, mit Muskat würzen, Gnocchi unterheben, Käse darüber.","Flammkuchen:\nFertigen Teig mit Schmand bestreichen, Zwiebelringe und Speck oder Lauch darauf, 12 Minuten bei 220 Grad backen."];
+const zuletzt = {};
+function zufall(art, l){ let i; do i = Math.floor(Math.random()*l.length); while (i === zuletzt[art]); zuletzt[art] = i; return l[i]; }
+// "Was ist 15 mal 7?", "20 Prozent von 80", "(3 + 4) * 2"
+function rechnen(text){
+  let t = " " + text.toLowerCase().replace(/[?=!]|\.$/g, " ") + " ";
+  t = t.replace(/ (?:was|wie ?viel|ist|sind|ergibt|ergeben|macht|gibt|rechne|berechne|aus|bitte)(?= )/g, " ").replace(/ mal /g, "*").replace(/ plus /g, "+").replace(/ minus /g, "-").replace(/ (?:geteilt )?durch /g, "/").replace(/ hoch /g, "^").replace(/(\d)\s*[x×·]\s*(?=\d)/g, "$1*").replace(/[÷:]/g, "/").replace(/(?:%| prozent) von /g, "*0.01*").replace(/(\d)\.(?=\d{3}(?!\d))/g, "$1").replace(/(\d),(?=\d)/g, "$1.").replace(/\s+/g, "");
+  if (!/^[\d.+\-*/^()]+$/.test(t) || !/\d\)*[+\-*/^]\(*-?\d/.test(t)) return null;
+  let i = 0;
+  const wert = () => { if (t[i] === "-"){ i++; return -wert(); } if (t[i] === "("){ i++; const v = summe(); if (t[i++] !== ")") throw 0; return v; } const m = t.slice(i).match(/^\d+(?:\.\d+)?/); if (!m) throw 0; i += m[0].length; return +m[0]; };
+  const hoch = () => { const a = wert(); if (t[i] === "^"){ i++; return a ** hoch(); } return a; };
+  const produkt = () => { let a = hoch(); while (t[i] === "*" || t[i] === "/"){ const o = t[i++], b = hoch(); a = o === "*" ? a*b : a/b; } return a; };
+  const summe = () => { let a = produkt(); while (t[i] === "+" || t[i] === "-"){ const o = t[i++], b = produkt(); a = o === "+" ? a+b : a-b; } return a; };
+  try { const v = summe(); if (i < t.length) return null; return Number.isFinite(v) ? `Das ergibt ${(+v.toPrecision(12)).toLocaleString("de-DE", {maximumFractionDigits: 6})}.` : "Durch null kann man nicht teilen."; } catch(e){ return null; }
+}
+// Übersetzen über MyMemory (kostenlos, ohne Konto)
+const SPRACHEN = {englisch:"en",türkisch:"tr",spanisch:"es",französisch:"fr",italienisch:"it",deutsch:"de",polnisch:"pl",russisch:"ru",ukrainisch:"uk",niederländisch:"nl",holländisch:"nl",portugiesisch:"pt",griechisch:"el",arabisch:"ar",kroatisch:"hr",rumänisch:"ro"};
+function uebersetzbefehl(text){
+  const S = `(${Object.keys(SPRACHEN).join("|")})(?:e|en)?`; let m;
+  if (m = text.match(new RegExp(`^(?:bitte\\s+)?übersetze?\\s+(?:mir\\s+)?(?:bitte\\s+)?(?:ins|in|auf)\\s+(?:das\\s+)?${S}\\s*[:,]?\\s+(.+)$`, "i"))) return {ziel: SPRACHEN[m[1].toLowerCase()], was: m[2]};
+  if (m = text.match(new RegExp(`^(?:bitte\\s+)?(?:übersetze?|was (?:heißt|bedeutet)|wie (?:heißt|sagt man))\\s+(?:mir\\s+)?(.+?)\\s+(?:ins|in|auf)\\s+(?:das\\s+)?${S}[?.!]*$`, "i"))) return {ziel: SPRACHEN[m[2].toLowerCase()], was: m[1]};
+}
+const verweis = (text, url) => { const a = el("a", "hbtn", text); a.href = url; a.target = "_blank"; a.rel = "noopener"; return a; };
+async function uebersetzen(frage, u){
+  const f = fenster("antwort", "ÜBERSETZEN"), g = el("div", "gitter"), a = el("p", "antwort", "Einen Moment …"); f.append(el("p", "frage", frage), a, g);
+  g.append(verweis("Google Übersetzer", `https://translate.google.com/?sl=auto&tl=${u.ziel}&op=translate&text=${encodeURIComponent(u.was)}`));
+  try {
+    if (new TextEncoder().encode(u.was).length > 480) throw 0;
+    const d = await hole(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(u.was)}&langpair=${u.ziel === "de" ? "Autodetect" : "de"}|${u.ziel}`), t = d.responseData?.translatedText;
+    if (+d.responseStatus !== 200 || !t || d.quotaFinished) throw 0;
+    if (!a.isConnected) return;
+    a.textContent = t; f.append(el("p", "leise", "Automatische Übersetzung von MyMemory, bitte kurz prüfen.")); merken(frage, t); sprechen(t, false, u.ziel);
+    if (kannSprechen) g.prepend(knopf("Vorlesen", () => sprechen(t, true, u.ziel)));
+  } catch(e){ if (a.isConnected) a.textContent = "Das klappt hier gerade nicht. Tippe auf Google Übersetzer, dort geht es ohne Konto."; }
+}
+// Wissensfragen beantwortet Wikipedia. Wer ein Claude-Konto hat, kann den Knopf dafür einschalten.
+let mitClaude = lager.lies("claude", lager.lies("verlauf", []).some(v => /^An Claude/.test(v.a)));
+const thema = t => t.replace(/[?!.]+$/, "").replace(/^(?:kannst du mir sagen|weißt du|sag mir|erkläre? mir|erkläre?|erzähle? mir (?:etwas |was )?(?:über|von)|was weißt du über)[ ,]+/i, "")
+  .replace(/^(?:wer|was|wie|wo|wann|warum|wieso|weshalb|woher|wohin|welche[rsnm]?|wieviel|wieviele)\s+/i, "").replace(/^(?:viele?|bedeutet|heißt|ist|sind|war|waren|wurden?|liegt|hat|haben|gibt es|macht)\s+/i, "").replace(/^(?:ein|eine|einen|der|die|das|den|dem)\s+/i, "").trim();
+async function wissen(text){
+  const f = fenster("antwort", "SCHWIMMBUTZ"), a = el("p", "antwort", "Ich schaue nach …"), g = el("div", "gitter"), frageForm = /\?$/.test(text) || /^(?:wer|was|wie|wo|wann|warum|wieso|weshalb|woher|welche\S*|ist|sind|erklär\S*|erzähl\S*|kannst du mir sagen|weißt du|sag mir)\s/i.test(text);
+  f.append(el("p", "frage", text), a, g);
+  let antwort = "Das habe ich nicht verstanden. Sag „Hilfe“, dann zeige ich dir, was ich kann.";
+  if (frageForm){
+    antwort = "Dazu habe ich nichts gefunden. Tippe auf „Im Web suchen“, das geht ohne Konto.";
+    try {
+      const d = await hole("https://de.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrlimit=1&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=3&gsrsearch=" + encodeURIComponent(thema(text) || text));
+      const s = d.query?.pages?.[0]; if (!a.isConnected) return;
+      if (s?.extract){ antwort = s.extract.replace(/\s*\n+\s*/g, " ").trim(); g.append(verweis("Mehr bei Wikipedia", s.fullurl)); f.insertBefore(el("p", "leise", `Dazu steht bei Wikipedia unter „${s.title}“:`), a); }
+    } catch(e){ antwort = "Das kann ich gerade nicht nachschauen. Hast du Internet?"; }
+    if (!a.isConnected) return;
+  }
+  a.textContent = antwort; merken(text, antwort); sprechen(antwort);
+  g.append(verweis("Im Web suchen", "https://duckduckgo.com/?kl=de-de&q=" + encodeURIComponent(text)));
+  if (kannSprechen) g.append(knopf("Vorlesen", () => sprechen(antwort, true)));
+  if (mitClaude) g.append(verweis("Claude fragen", "https://claude.ai/new?q=" + encodeURIComponent(text)));
+  const u = el("button", "umschalter", mitClaude ? "Claude-Knopf ausblenden" : "Ich habe ein Claude-Konto"); u.type = "button";
+  u.onclick = () => { mitClaude = !mitClaude; lager.merke("claude", mitClaude); u.remove(); if (mitClaude) g.append(verweis("Claude fragen", "https://claude.ai/new?q=" + encodeURIComponent(text))); else [...g.children].find(x => x.textContent === "Claude fragen")?.remove(); };
+  f.append(u);
 }
 
 /* ---------- Sprechen (wo der Browser es erlaubt, sonst über die Tastatur) ---------- */

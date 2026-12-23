@@ -149,3 +149,4 @@ a.hbtn{display:flex!important;align-items:center;justify-content:center;text-ali
 #schloss h2{margin:0;font:400 20px var(--mono);letter-spacing:.2em;color:var(--cyan);text-align:center}
 #schloss p{margin:0;text-align:center;font-size:15px;line-height:1.5}
 #schloss input{flex:none;width:100%}#schloss .breit{margin:0}#schloss .meldung{min-height:24px;color:#fff}
+.umschalter{margin-top:14px;min-height:44px;border:0;background:none;color:#8fb0c6;font-size:13px;text-decoration:underline;cursor:pointer;padding:0}
