@@ -966,13 +966,13 @@ async function wissen(text){
     try {
       const d = await hole("https://de.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=search&gsrlimit=1&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=3&gsrsearch=" + encodeURIComponent(thema(text) || text));
       const s = d.query?.pages?.[0]; if (!a.isConnected) return;
-      if (s?.extract){ antwort = s.extract.replace(/\s*\n+\s*/g, " ").trim(); g.append(verweis("Mehr bei Wikipedia", s.fullurl)); f.insertBefore(el("p", "leise", `Dazu steht bei Wikipedia unter „${s.title}“:`), a); }
+      if (s?.extract){ antwort = s.extract.replace(/\s*\n+\s*/g, " ").replace(/,?\s*\[[^\]]*\]\s*(?=[,;)]|)/g, " ").replace(/\s+([,;.)])/g, "$1").replace(/\s{2,}/g, " ").trim(); g.append(verweis("Mehr bei Wikipedia", s.fullurl)); f.insertBefore(el("p", "leise", `Dazu steht bei Wikipedia unter „${s.title}“:`), a); }
     } catch(e){ antwort = "Das kann ich gerade nicht nachschauen. Hast du Internet?"; }
     if (!a.isConnected) return;
   }
-  a.textContent = antwort; merken(text, antwort); sprechen(antwort);
+  a.textContent = antwort; merken(text, antwort); const laut = antwort.replace(/\s*\([^()]*\)/g, ""); sprechen(laut);   // ohne Klammern vorlesen
   g.append(verweis("Im Web suchen", "https://duckduckgo.com/?kl=de-de&q=" + encodeURIComponent(text)));
-  if (kannSprechen) g.append(knopf("Vorlesen", () => sprechen(antwort, true)));
+  if (kannSprechen) g.append(knopf("Vorlesen", () => sprechen(laut, true)));
   if (mitClaude) g.append(verweis("Claude fragen", "https://claude.ai/new?q=" + encodeURIComponent(text)));
   const u = el("button", "umschalter", mitClaude ? "Claude-Knopf ausblenden" : "Ich habe ein Claude-Konto"); u.type = "button";
   u.onclick = () => { mitClaude = !mitClaude; lager.merke("claude", mitClaude); u.remove(); if (mitClaude) g.append(verweis("Claude fragen", "https://claude.ai/new?q=" + encodeURIComponent(text))); else [...g.children].find(x => x.textContent === "Claude fragen")?.remove(); };
